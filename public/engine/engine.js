@@ -28,10 +28,23 @@ function rand(state) {
 }
 const pick = (state, arr) => arr[Math.floor(rand(state) * arr.length)];
 
+function snapshot(state) {
+  return {
+    players: state.players.map(p => ({
+      pos: { ...p.pos }, hp: p.hp, chakra: p.chakra, subs: p.subs, gauge: p.gauge, awakenLeft: p.awakenLeft, awakenUsed: p.awakenUsed,
+      clones: p.sig.clones.map(c => ({ r: c.r, c: c.c })), tomoe: p.sig.tomoe, seal: p.sig.seal, gates: p.sig.gates, sand: p.sig.sand, sage: p.sig.sage,
+      copies: [...p.copies],
+    })),
+    objects: state.objects.map(o => ({ ...o })),
+    terrain: state.terrain.map(g => g.map(row => row.map(c => (c ? { ...c } : null)))),
+    charged: state.charged.map(c => ({ ...c })),
+  };
+}
+
 function ev(state, e) {
   state.seq++;
-  state.events.push({ seq: state.seq, turn: state.turn, ...e });
-  if (state.events.length > 400) state.events.splice(0, state.events.length - 400);
+  state.events.push({ seq: state.seq, turn: state.turn, ...e, snap: snapshot(state) });
+  if (state.events.length > 300) state.events.splice(0, state.events.length - 300);
 }
 
 export function actionName(id) {
@@ -75,6 +88,7 @@ function resetPlayer(p, carry = {}) {
   p.subs = CONST.subStocks;
   p.gauge = carry.gauge || 0; p.awakenLeft = 0; p.awakenUsed = false;
   p.toolUsed = false;
+  p.sweepReady = 0;
   p.copies = [];
   p.lastFireTurn = -99;
   p.st = freshStatus();
@@ -112,6 +126,20 @@ export function maxShadows(p) { return p.path === 'strategist' ? 4 : p.path === 
 
 export function terrainAt(state, side, t) { return state.terrain[side][t.r][t.c]; }
 function isCracked(state, side, t) { return terrainAt(state, side, t)?.type === 'cracked'; }
+
+export function speedOf(p) {
+  let s = SHINOBI[p.shinobi].speed || 5;
+  if (p.shinobi === 'lee') s += p.sig.gates;
+  if (isAwake(p)) s += 1;
+  return s;
+}
+/** Player ids, fastest first. Ties are broken by a seeded coin flip each turn. */
+function speedOrder(state) {
+  const [a, b] = state.players;
+  const sa = speedOf(a), sb = speedOf(b);
+  if (sa !== sb) return sa > sb ? [0, 1] : [1, 0];
+  return rand(state) < 0.5 ? [0, 1] : [1, 0];
+}
 
 export function moveRange(p) {
   let r = 1 + (p.sig.moveBonus || 0);
@@ -204,6 +232,7 @@ function actionBlock(state, p, id, extra) {
     case 'sharinganGenjutsu': if (p.sig.tomoe < 3) return 'Needs 3 Tomoe'; break;
     case 'dropWeights': if (p.sig.weightsDropped) return 'Already dropped'; break;
     case 'mysticPalm': if ((p.sig.palms || 0) >= (p.path === 'medic' ? 3 : 2)) return 'Used up this round'; break;
+    case 'sweep': if (state.turn < (p.sweepReady || 0)) return `Ready in ${p.sweepReady - state.turn} turn${p.sweepReady - state.turn > 1 ? 's' : ''}`; break;
     case 'katsu': if (!state.objects.some(o => o.kind === 'clay' && o.owner === p.id)) return 'No clay placed'; break;
     case 'thinkingPose': break;
     case 'groundShatter': break;
@@ -271,7 +300,8 @@ function beginResolution(state) {
     if (!pl.action) return '—';
     return actionName(pl.action.id);
   });
-  ev(state, { t: 'reveal', text: `Turn ${state.turn}: ${state.players[0].name} — ${names[0]} · ${state.players[1].name} — ${names[1]}`, actions: names });
+  state.order = speedOrder(state);
+  ev(state, { t: 'reveal', text: `Turn ${state.turn}: ${state.players[0].name} — ${names[0]} · ${state.players[1].name} — ${names[1]}`, actions: names, order: [...state.order] });
   // free per-turn choices
   state.players.forEach(p => {
     const pl = state.plans[p.id];
@@ -308,7 +338,7 @@ export function answerPrompt(state, pid, answer) {
 
 const HANDLERS = {
   moves(state) {
-    for (const p of state.players) {
+    for (const p of state.order.map(i => state.players[i])) {
       const pl = state.plans[p.id];
       if (p.st.boundNow) { if (!same(pl.move, p.pos)) ev(state, { t: 'status', p: p.id, text: `${p.name} is Bound and can't move!` }); continue; }
       const from = { ...p.pos };
@@ -323,7 +353,7 @@ const HANDLERS = {
 
   traps(state) {
     const steps = [];
-    for (const d of state.players) {
+    for (const d of state.order.map(i => state.players[i])) {
       const here = state.objects.filter(o => o.side === d.id && o.armed && same(o, d.pos));
       for (const o of here) {
         if (o.kind === 'shadow') {
@@ -341,7 +371,7 @@ const HANDLERS = {
   },
 
   charged(state) {
-    const landing = state.charged.filter(c => c.landTurn === state.turn);
+    const landing = state.charged.filter(c => c.landTurn === state.turn).sort((x, y) => state.order.indexOf(x.owner) - state.order.indexOf(y.owner));
     state.charged = state.charged.filter(c => c.landTurn !== state.turn);
     const steps = [];
     for (const ch of landing) {
@@ -382,7 +412,7 @@ const HANDLERS = {
 
   act(state) {
     const acts = [];
-    for (const p of state.players) {
+    for (const p of state.order.map(i => state.players[i])) {
       const pl = state.plans[p.id];
       if (!pl.action || pl.action.id === 'stunned') { if (pl.action?.id === 'stunned') ev(state, { t: 'status', p: p.id, text: `${p.name} is trapped in Genjutsu and can't act!` }); continue; }
       if (p.st.caught) { continue; }
@@ -449,6 +479,17 @@ function doUtility(state, a) {
   const say = text => ev(state, { t: 'status', p: p.id, text });
   if (a.id === 'awaken') return awaken(state, p);
   switch (jid) {
+    case 'sweep': {
+      p.sweepReady = state.turn + 3;
+      const area = [{ ...p.pos }, ...neighbors(p.pos)];
+      const gone = state.objects.filter(o => o.side === p.id && o.owner !== p.id && area.some(t => same(t, o)));
+      state.objects = state.objects.filter(o => !gone.includes(o));
+      let wiped = 0;
+      for (const t of area) if (state.terrain[p.id][t.r][t.c]) { state.terrain[p.id][t.r][t.c] = null; wiped++; }
+      const what = [gone.length ? `${gone.length} trap${gone.length > 1 ? 's' : ''}` : '', wiped ? `${wiped} tile${wiped > 1 ? 's' : ''} of terrain` : ''].filter(Boolean).join(' and ');
+      say(`${p.name} clears the ground${what ? ` — ${what} destroyed` : ' — nothing there'}.`);
+      break;
+    }
     case 'guard': p.st.guardNow = true; p.chakra = Math.min(p.maxChakra, p.chakra + 1); if (p.shinobi === 'gaara') p.sig.sand = Math.min(10, p.sig.sand + 1); say(`${p.name} guards.`); break;
     case 'charge': p.st.chargingNow = true; p.chakra = Math.min(p.maxChakra, p.chakra + 4); say(`${p.name} charges chakra (+4).`); break;
     case 'multiClone': {

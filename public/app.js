@@ -1,7 +1,7 @@
 // Nindō Shōtotsu — UI. Vanilla JS, one module. Screens: home, builder, opponent pick, battle, Dex, How to Play.
 import {
   createMatch, submitPlan, answerPrompt, nextRound, actionOptions, legalMoves, coverage, dist, band, tileName,
-  positionHidden, objectVisible, scoutInfo, canRead, isAwake, usesStamina, maxClones, maxShadows, jutsuCost, actionName,
+  positionHidden, objectVisible, scoutInfo, canRead, isAwake, usesStamina, maxClones, maxShadows, jutsuCost, actionName, speedOf,
 } from './engine/engine.js';
 import { cpuPlan, cpuRead, cpuReact } from './engine/ai.js';
 import { SHINOBI, ROSTER, JUTSU, UNIVERSAL, TOOLS, TYPES, NATURES, PATTERNS, CONST, ROWS, COLS, jutsuInfo, jutsuPool, defaultLoadout } from './engine/data.js';
@@ -55,7 +55,6 @@ function renderHome() {
       </div>
     </div>
     <div class="row settings">
-      <label class="tog"><input type="checkbox" data-act="timer" ${app.timerOn ? 'checked' : ''}> ${CONST.planSeconds}s turn timer</label>
       <label class="tog"><input type="checkbox" data-act="fast" ${app.fast ? 'checked' : ''}> Fast playback</label>
     </div>
   </div>`;
@@ -82,12 +81,12 @@ function renderBuilder() {
   html += `<h3>1 · Choose a shinobi</h3><div class="roster">`;
   for (const sid of ROSTER) {
     const s = SHINOBI[sid];
-    html += `<button class="rcard ${b.shinobi === sid ? 'sel' : ''}" data-act="pick" data-sid="${sid}">${face(sid)}<span class="nm">${esc(s.name)}</span><span class="ar">${esc(s.archetype)}</span></button>`;
+    html += `<button class="rcard ${b.shinobi === sid ? 'sel' : ''}" data-act="pick" data-sid="${sid}">${face(sid)}<span class="nm">${esc(s.name)}</span><span class="ar">${esc(s.archetype)} · Spd ${s.speed}</span></button>`;
   }
   html += `</div>`;
   if (b.shinobi) {
     const s = SHINOBI[b.shinobi];
-    html += `<div class="sig" style="margin-top:12px"><div class="row">${face(b.shinobi, 'lg')}<div><h2>${esc(s.name)}</h2><div class="muted small">${esc(s.era)} · ${esc(s.archetype)} · HP ${s.hp} · ${s.stamina ? 'Stamina' : 'Chakra'} ${s.chakra} ${s.natures.map(natChip).join(' ')}</div><div class="small" style="margin-top:4px">${esc(s.blurb)}</div></div></div>
+    html += `<div class="sig" style="margin-top:12px"><div class="row">${face(b.shinobi, 'lg')}<div><h2>${esc(s.name)}</h2><div class="muted small">${esc(s.era)} · ${esc(s.archetype)} · HP ${s.hp} · ${s.stamina ? 'Stamina' : 'Chakra'} ${s.chakra} · Speed ${s.speed} ${s.natures.map(natChip).join(' ')}</div><div class="small" style="margin-top:4px">${esc(s.blurb)}</div></div></div>
       <p class="small" style="margin:10px 0 0"><b>Signature — ${esc(s.signature.name)}.</b> ${esc(s.signature.text)}</p>
       <p class="small" style="margin:6px 0 0"><b>Awakening — ${esc(s.awakening.name)}.</b> ${esc(s.awakening.text)}</p></div>`;
     html += `<h3>2 · Choose a Path</h3><div class="opts">`;
@@ -102,7 +101,7 @@ function renderBuilder() {
     for (const jid of pool) html += jutsuCard(jid, b.jutsu.includes(jid), 'jutsu');
     html += `</div><h3>4 · Ninja tool <span class="muted">(once per round)</span></h3><div class="opts">`;
     for (const t of Object.values(TOOLS)) html += `<button class="opt ${b.tool === t.id ? 'sel' : ''}" data-act="tool" data-tool="${t.id}"><div class="t">${esc(t.name)}</div><div class="d">${esc(t.desc)}</div></button>`;
-    html += `</div><p class="small muted">Every shinobi also has: Strike, Kunai Throw, Guard, Charge Chakra — and ${CONST.subStocks} Substitution stocks each round.</p>`;
+    html += `</div><p class="small muted">Every shinobi also has: Strike, Kunai Throw, Guard, Charge Chakra, Clear the Ground — and ${CONST.subStocks} Substitution stocks each round.</p>`;
     html += `<div class="stickybar"><button class="ghost" data-act="home">Back</button><div class="spacer"></div><button class="primary" data-act="ready" ${b.jutsu.length === 4 ? '' : 'disabled'}>${b.jutsu.length === 4 ? 'Ready' : `Pick ${4 - b.jutsu.length} more`}</button></div>`;
   } else {
     html += `<div class="stickybar"><button class="ghost" data-act="home">Back</button></div>`;
@@ -194,8 +193,8 @@ function beginPlanning() {
   app.ui.mode = 'plan';
   if (app.mode === 'local') {
     renderBattle(null);
-    showPass(`${app.tags[pid]} (${st.players[pid].name}) — plan your turn`, 'Pass the device. Only the planner should look!', () => { renderBattle(pid); startTimer(CONST.planSeconds, lockIn); });
-  } else { renderBattle(pid); startTimer(CONST.planSeconds, lockIn); }
+    showPass(`${app.tags[pid]} (${st.players[pid].name}) — plan your turn`, 'Pass the device. Only the planner should look!', () => renderBattle(pid));
+  } else renderBattle(pid);
 }
 
 function lockIn() {
@@ -221,7 +220,7 @@ function beginPrompt() {
   if (pr.kind === 'read') {
     app.ui.planner = pr.player; app.ui.mode = 'read';
     app.ui.plan = { move: { ...p.pos }, action: null, target: null, openGate: false, read: false };
-    const go = () => { renderBattle(pr.player); startTimer(CONST.planSeconds, lockRead); };
+    const go = () => renderBattle(pr.player);
     if (app.mode === 'local') showPass(`${p.name} — Sharingan Read`, 'You see where everyone moved. Pass the device to Sasuke\'s player.', go); else go();
     return;
   }
@@ -260,7 +259,7 @@ function showReaction() {
     <div class="timer" style="margin:6px 0"><i id="rt" style="width:100%"></i></div>
     <div class="btns">${opts}<button class="ghost" data-act="react" data-use="none">Take the hit</button></div>
   </div>`);
-  startTimer(CONST.reactSeconds, () => react('none'), 'rt');
+  startTimer(CONST.reactSeconds, () => react('none'), 'rt', true);
 }
 function react(use) {
   const st = app.match, pr = st.prompt;
@@ -272,9 +271,9 @@ function react(use) {
 }
 
 // ------------------------------------------------------------------ timers
-function startTimer(sec, onDone, barId = 'pt') {
+function startTimer(sec, onDone, barId, always = false) {
   stopTimer();
-  if (!app.timerOn) return;
+  if (!always && !app.timerOn) return;
   const end = Date.now() + sec * 1000;
   const tick = () => {
     const left = Math.max(0, end - Date.now());
@@ -295,13 +294,11 @@ async function playEvents() {
   const fresh = st.events.filter(e => e.seq > app.ui.played);
   if (!fresh.length) return;
   const viewer = app.mode === 'cpu' ? 0 : null;
-  renderBattle(viewer, true);
   for (const e of fresh) {
     app.ui.played = e.seq;
-    if (e.t === 'reveal' && fresh.length > 1) { setBanner(e.text, ''); await sleep(app.fast ? 350 : 900); continue; }
-    const kind = e.t === 'clash' ? 'clash' : '';
-    setBanner(e.text, kind);
-    appendLog(e);
+    app.ui.banner = e.text; app.ui.bannerKind = e.t === 'clash' ? 'clash' : '';
+    if (e.t === 'reveal' && e.order) app.ui.banner += ` — ${st.players[e.order[0]].name} is faster`;
+    renderBattle(viewer, true, viewFromSnap(st, e.snap));
     if (e.t === 'hit' || e.t === 'self') { flashToken(e.target ?? e.p); floatAt(e.target ?? e.p, `-${e.amount}`); }
     if (e.t === 'heal') floatAt(e.p, `+${e.amount}`, 'heal');
     if (e.t === 'sub') floatAt(e.p, e.kind === 'clone' ? 'Poof!' : 'Log!', 'sub');
@@ -310,6 +307,18 @@ async function playEvents() {
     await sleep(app.fast ? wait * 0.4 : wait);
   }
   renderBattle(viewer, true);
+}
+/** A read-only copy of the match as it stood when an event happened, for one-at-a-time playback. */
+function viewFromSnap(st, snap) {
+  if (!snap) return st;
+  return {
+    ...st, objects: snap.objects, terrain: snap.terrain, charged: snap.charged,
+    players: st.players.map((p, i) => {
+      const s = snap.players[i];
+      return { ...p, pos: s.pos, hp: s.hp, chakra: s.chakra, subs: s.subs, gauge: s.gauge, awakenLeft: s.awakenLeft, awakenUsed: s.awakenUsed, copies: s.copies,
+        sig: { ...p.sig, clones: s.clones, tomoe: s.tomoe, seal: s.seal, gates: s.gates, sand: s.sand, sage: s.sage } };
+    }),
+  };
 }
 function setBanner(text, kind) {
   app.ui.banner = text; app.ui.bannerKind = kind;
@@ -343,8 +352,10 @@ function flashTiles(e) {
 }
 
 // ------------------------------------------------------------------ battle render
-function renderBattle(viewer, playback = false) {
-  const st = app.match;
+let CUR = null; // the state being drawn (live match, or a playback snapshot)
+function renderBattle(viewer, playback = false, view = null) {
+  const st = view || app.match;
+  CUR = st;
   const leftId = viewer ?? 0, rightId = 1 - leftId;
   const planning = !playback && app.ui.planner !== null && app.ui.planner === viewer && (st.stage === 'plan' || (st.stage === 'prompt' && app.ui.mode === 'read'));
   const info = `Round ${st.round} · Turn ${st.turn}${st.turn >= CONST.pressureTurn ? ' · <b style="color:var(--bad)">Final Clash</b>' : ''}`;
@@ -353,7 +364,7 @@ function renderBattle(viewer, playback = false) {
   html += arena(st, viewer, leftId, rightId, planning);
   html += bar(st.players[leftId], viewer);
   html += `<div id="banner" class="banner ${app.ui.bannerKind || ''}">${esc(app.ui.banner || '')}</div>`;
-  html += `<div class="log" id="log">${st.events.filter(e => e.seq <= app.ui.played).slice(-40).reverse().map(e => `<div class="${e.t}">${esc(e.text)}</div>`).join('')}</div>`;
+  html += `<div class="log" id="log">${app.match.events.filter(e => e.seq <= app.ui.played).slice(-40).reverse().map(e => `<div class="${e.t}">${esc(e.text)}</div>`).join('')}</div>`;
   html += `<div class="row" style="margin-top:8px"><button class="ghost small" data-act="quit">Quit match</button><div class="spacer"></div><label class="tog small"><input type="checkbox" data-act="fast" ${app.fast ? 'checked' : ''}> Fast playback</label></div>`;
   html += `</div>`;
   if (planning) html += planPanel(st, viewer);
@@ -364,7 +375,7 @@ function bar(p, viewer) {
   const s = SHINOBI[p.shinobi];
   const hpPct = (100 * p.hp) / p.maxHp;
   const hpCls = hpPct < 25 ? 'low' : hpPct < 55 ? 'mid' : '';
-  const st = app.match;
+  const st = CUR;
   const subs = Array.from({ length: CONST.subStocks }, (_, i) => `<img src="img/logSubstitute.png" class="${i < p.subs ? '' : 'used'}" alt="">`).join('');
   const wins = Array.from({ length: CONST.roundsToWin }, (_, i) => `<i class="${i < st.wins[p.id] ? 'on' : ''}"></i>`).join('');
   const tags = statusTags(p, viewer);
@@ -374,6 +385,7 @@ function bar(p, viewer) {
     <div class="meter hp"><i class="${hpCls}" style="width:${hpPct}%"></i></div>
     <div class="stats"><span>HP <span class="v">${p.hp}/${p.maxHp}</span></span>
       <span>${usesStamina(p) ? 'Stamina' : 'Chakra'} <span class="v">${p.chakra}/${p.maxChakra}</span></span>
+      <span title="Speed: the faster shinobi moves and acts first">Spd <span class="v">${speedOf(p)}</span></span>
       <span class="subs" title="Substitution stocks">${subs}</span>
       <span>${sigReadout(p, viewer)}</span></div>
     <div class="meter gg" title="Awakening gauge"><i style="width:${p.awakenUsed && !isAwake(p) ? 0 : p.gauge}%"></i></div>
@@ -381,7 +393,7 @@ function bar(p, viewer) {
 }
 
 function sigReadout(p, viewer) {
-  const st = app.match;
+  const st = CUR;
   const mine = viewer === p.id;
   switch (p.shinobi) {
     case 'naruto': return `Clones <span class="v">${p.sig.clones.length}/${maxClones(p)}</span>${p.path === 'sage' ? ` · Sage <span class="v">${p.sig.sage}</span>` : ''}`;
@@ -408,7 +420,7 @@ function statusTags(p, viewer) {
   if (p.st.scalpel) t.push('<span class="tag bad">Scalpel +2</span>');
   if (p.st.hiddenTurns > 0) t.push('<span class="tag good">Hidden</span>');
   if (p.st.thirdEye > 0) t.push('<span class="tag good">Third Eye</span>');
-  const ch = app.match.charged.find(c => c.owner === p.id);
+  const ch = CUR.charged.find(c => c.owner === p.id);
   if (ch) t.push(`<span class="tag aw">Charging ${esc(JUTSU[ch.jutsu].name)}</span>`);
   return `<span class="status-tags">${t.join('')}</span>`;
 }
@@ -417,9 +429,13 @@ function arena(st, viewer, leftId, rightId, planning) {
   const me = planning ? st.players[viewer] : null;
   const plan = planning ? app.ui.plan : null;
   const legal = planning && app.ui.mode === 'plan' && !plan.read ? legalMoves(st, viewer, { openGate: plan.openGate }) : [];
-  let cover = [], aimable = false;
+  let cover = [], aimable = false, selfCover = [];
   if (planning && plan.action) {
     const j = jutsuInfo(plan.action.replace('copy:', ''));
+    const near = t => [t, { r: t.r - 1, c: t.c }, { r: t.r + 1, c: t.c }, { r: t.r, c: t.c - 1 }, { r: t.r, c: t.c + 1 }].filter(x => x.r >= 0 && x.r < 3 && x.c >= 0 && x.c < 3);
+    if (j?.pattern === 'dash') selfCover = [{ r: plan.move.r, c: 2 }];
+    else if (j?.pattern === 'sweep') selfCover = near(plan.move);
+    else if (j && ['self', 'place'].includes(j.pattern)) selfCover = [plan.move];
     if (j && j.pattern && !['self', 'place', 'reaction'].includes(j.pattern)) {
       const pos = j.pattern === 'dash' ? { r: plan.move.r, c: 2 } : plan.move;
       const fakeMe = { ...me, pos };
@@ -430,9 +446,9 @@ function arena(st, viewer, leftId, rightId, planning) {
   const hdr = side => (side === leftId ? [0, 1, 2] : [2, 1, 0]).map(c => `<div class="colhdr">${COLS[c]}</div>`).join('');
   let html = `<div class="arena-wrap"><div class="arena">${hdr(leftId)}<div></div>${hdr(rightId)}`;
   for (let r = 0; r < 3; r++) {
-    for (const c of [0, 1, 2]) html += tile(st, leftId, { r, c }, viewer, leftId, { legal, cover, aimable, plan, planning });
+    for (const c of [0, 1, 2]) html += tile(st, leftId, { r, c }, viewer, leftId, { legal, cover, aimable, plan, planning, selfCover });
     if (r === 0) html += `<div class="river"></div>`;
-    for (const c of [2, 1, 0]) html += tile(st, rightId, { r, c }, viewer, leftId, { legal, cover, aimable, plan, planning });
+    for (const c of [2, 1, 0]) html += tile(st, rightId, { r, c }, viewer, leftId, { legal, cover, aimable, plan, planning, selfCover });
   }
   html += `</div>`;
   if (viewer !== null && !positionHidden(st, 1 - viewer, viewer)) {
@@ -451,6 +467,7 @@ function tile(st, side, t, viewer, leftId, o) {
   if (o.planning) {
     if (side === planner && o.legal.some(x => same(x, t))) { cls.push('legal'); attrs += ` data-act="move"`; }
     if (side === planner && same(o.plan.move, t) && app.ui.mode === 'plan') cls.push('dest');
+    if (side === planner && o.selfCover.some(x => same(x, t))) cls.push('cover-self');
     if (side !== planner) {
       if (o.cover.some(x => same(x, t))) cls.push('cover');
       if (o.aimable) { cls.push('aimable'); attrs += ` data-act="aim"`; }
@@ -486,11 +503,11 @@ function planPanel(st, pid) {
   const plan = app.ui.plan;
   const isRead = app.ui.mode === 'read';
   let html = `<div class="panel"><div class="panel-in">`;
-  html += `<div class="hd"><b>${isRead ? 'Sharingan Read — choose your Action' : `${esc(p.name)} — plan turn ${st.turn}`}</b><div class="timer"><i id="pt" style="width:100%"></i></div><span id="ptl" class="small muted"></span><button class="primary" data-act="${isRead ? 'lockRead' : 'lock'}">Lock in</button></div>`;
+  html += `<div class="hd"><b>${isRead ? 'Sharingan Read — choose your Action' : `${esc(p.name)} — plan turn ${st.turn}`}</b><div class="spacer"></div><button class="primary" data-act="${isRead ? 'lockRead' : 'lock'}">Lock in</button></div>`;
   const s = scoutInfo(st, pid);
   if (s) html += `<div class="scout">Ninken scent: ${s.waiting ? 'your target hasn\'t locked in yet.' : `they locked in <b>${s.type === 'read' ? 'a Sharingan Read' : esc(TYPES[s.type]?.name || s.type)}</b>.`}</div>`;
   if (!isRead) {
-    html += `<div class="hint">${st.turn === 1 ? '<b>Turn 1:</b> pick your secret starting tile anywhere on your grid. ' : ''}Tap a <b>blue tile</b> to move (default: stay), then pick an Action.${p.st.boundNow ? ' <b>You are Bound — no moving.</b>' : ''}</div>`;
+    html += `<div class="hint">${st.turn === 1 ? '<b>Turn 1:</b> pick your secret starting tile anywhere on your grid. ' : ''}Tap a <b>blue tile</b> to move (default: stay), then pick an Action — <b>orange</b> tiles show what it will hit from your new spot.${p.st.boundNow ? ' <b>You are Bound — no moving.</b>' : ''}</div>`;
     const toggles = [];
     if (p.shinobi === 'lee' && p.path === 'gates' && p.sig.gates < 6) toggles.push(`<label class="tog"><input type="checkbox" data-act="gate" ${plan.openGate ? 'checked' : ''}> Open Gate ${p.sig.gates + 1} (free; costs ${p.sig.gates + 1} HP per turn)</label>`);
     if (canRead(p)) toggles.push(`<label class="tog"><input type="checkbox" data-act="read" ${plan.read ? 'checked' : ''}> Sharingan Read (2 Tomoe): lock only your Move</label>`);
@@ -577,7 +594,7 @@ function renderDex() {
   let html = topbar('Shinobi Dex') + `<div class="wrap"><div class="dexgrid">`;
   for (const sid of ROSTER) {
     const s = SHINOBI[sid];
-    html += `<div class="card"><div class="row">${face(sid, 'lg')}<div><h2>${esc(s.name)}</h2><div class="muted small">${esc(s.era)} · ${esc(s.archetype)} · HP ${s.hp} · ${s.stamina ? 'Stamina' : 'Chakra'} ${s.chakra} ${s.natures.map(natChip).join(' ')}</div></div></div>
+    html += `<div class="card"><div class="row">${face(sid, 'lg')}<div><h2>${esc(s.name)}</h2><div class="muted small">${esc(s.era)} · ${esc(s.archetype)} · HP ${s.hp} · ${s.stamina ? 'Stamina' : 'Chakra'} ${s.chakra} · Speed ${s.speed} ${s.natures.map(natChip).join(' ')}</div></div></div>
       <p class="small"><b style="color:var(--accent)">${esc(s.signature.name)}.</b> ${esc(s.signature.text)}</p>
       <p class="small">${Object.values(s.paths).map(p => `<b>${esc(p.name)}:</b> ${esc(p.text)}${p.jutsu ? ` (adds ${esc(JUTSU[p.jutsu].name)})` : ''}`).join('<br>')}</p>
       <p class="small"><b>Awakening — ${esc(s.awakening.name)}:</b> ${esc(s.awakening.text)}</p>
@@ -597,13 +614,15 @@ function renderHelp() {
     <p>Each player owns a 3×3 grid. Rows are lanes (Top, Middle, Bottom); columns are Back, Mid and Front. You only move on your own grid.</p>
     <p><b>Range</b> is the number of columns between you: both in Front = <b>Close (2)</b>, 3–4 = <b>Mid</b>, 5–6 = <b>Far</b>. Switching rows is how you dodge.</p></div>
   <div class="card" style="margin-top:10px"><h2>2 · A turn</h2>
-    <ol><li>Both players secretly lock in a <b>Move</b> (stay, or step one tile) and an <b>Action</b> — ${CONST.planSeconds} seconds.</li>
-    <li>Both are revealed. Moves happen, traps trigger, and any Charged jutsu from last turn lands.</li>
-    <li>Actions resolve. Aimed attacks hit whatever is on their tiles <i>now</i>, so every aim is a read.</li>
+    <ol><li>Both players secretly lock in a <b>Move</b> (stay, or step one tile) and an <b>Action</b>. Take your time — there's no planning timer.</li>
+    <li>Both are revealed and play out one at a time. The shinobi with the higher <b>Speed</b> moves first, then traps trigger and any Charged jutsu from last turn lands.</li>
+    <li>Actions play out in Speed order too, but count as simultaneous: a KO'd shinobi's attack still lands that turn. Aimed attacks hit whatever is on their tiles <i>after</i> both moves, so every aim is a read.</li>
     <li>Whenever damage is about to land, the defender may spend a <b>Substitution stock</b> (${CONST.subStocks} per round) to cancel it and reappear anywhere on their grid.</li></ol></div>
   <div class="card" style="margin-top:10px"><h2>3 · The triangle</h2>
     <div class="tri">${typeChip('tai')} beats ${typeChip('gen')} beats ${typeChip('nin')} beats ${typeChip('tai')}</div>
     <p>If both attacks would hit each other, they <b>clash</b>: the triangle winner lands and the loser is cancelled. Same type: higher Power wins (Ninjutsu checks the nature wheel first: Fire › Wind › Lightning › Earth › Water › Fire).</p></div>
+  <div class="card" style="margin-top:10px"><h2>Clearing traps</h2>
+    <p><b>Clear the Ground</b> (1 chakra, every 3 turns) destroys enemy shadows, tags and clay — and wipes terrain — on your tile and the 4 around it.</p></div>
   <div class="card" style="margin-top:10px"><h2>4 · Charged jutsu</h2>
     <p>The biggest jutsu are declared one turn and land the next, right after movement. Their zone lights up for both players — get out, or Substitute. Taking Taijutsu damage on the declare turn interrupts the charge.</p></div>
   <div class="card" style="margin-top:10px"><h2>5 · Signatures, Paths & Awakening</h2>

@@ -55,6 +55,7 @@ export const PATTERNS = {
   ambush: 'Any enemy tile in a clone\'s row',
   reaction: 'Reaction (not an Action)',
   place: 'Chosen enemy tile',
+  sweep: 'Your tile and the 4 around it',
 };
 
 const R_ANY = [2, 6], R_CLOSE = [2, 2], R_MID = [3, 4], R_FAR = [5, 6], R_MIDFAR = [3, 6];
@@ -65,6 +66,7 @@ export const UNIVERSAL = {
   kunai: { id: 'kunai', name: 'Kunai Throw', type: 'tool', cost: 0, pattern: 'row', range: R_ANY, dmg: 4, noClash: true, desc: '4 damage. Never clashes.' },
   guard: { id: 'guard', name: 'Guard', type: 'util', cost: 0, pattern: 'self', desc: 'Halve Taijutsu and Ninjutsu damage this turn (Genjutsu goes through). +1 chakra.' },
   charge: { id: 'charge', name: 'Charge Chakra', type: 'util', cost: 0, pattern: 'self', desc: '+4 chakra. You take +25% damage this turn.' },
+  sweep: { id: 'sweep', name: 'Clear the Ground', type: 'util', cost: 1, pattern: 'sweep', cooldown: 3, desc: 'Destroy enemy traps (shadows, tags, clay) and wipe terrain on your tile and the 4 around it. Usable every 3 turns.' },
 };
 
 // ---------------------------------------------------------------- ninja tools (once per round)
@@ -81,7 +83,7 @@ export const TOOLS = {
 export const SHINOBI = {
   naruto: {
     id: 'naruto', name: 'Naruto Uzumaki', era: 'Shippuden', archetype: 'Swarm',
-    hp: 110, chakra: 12, natures: ['wind'],
+    hp: 110, chakra: 12, speed: 7, natures: ['wind'],
     sprite: 'sprites/naruto-shippuden.webp', face: 'sprites/naruto-shippuden-face.webp',
     awakenSprite: 'sprites/naruto-kurama-link-mode.webp', awakenFace: 'sprites/naruto-kurama-link-mode-face.webp',
     blurb: 'The never-give-up brawler who wins by numbers.',
@@ -95,7 +97,7 @@ export const SHINOBI = {
   },
   sasuke: {
     id: 'sasuke', name: 'Sasuke Uchiha', era: 'Shippuden', archetype: 'Duelist',
-    hp: 100, chakra: 11, natures: ['fire', 'lightning'],
+    hp: 100, chakra: 11, speed: 9, natures: ['fire', 'lightning'],
     sprite: 'sprites/sasuke-shippuden.webp', face: 'sprites/sasuke-shippuden-face.webp',
     awakenSprite: 'sprites/sasuke-susanoo.webp', awakenFace: 'sprites/sasuke-susanoo-face.webp',
     blurb: 'He wins one perfect read at a time.',
@@ -109,7 +111,7 @@ export const SHINOBI = {
   },
   sakura: {
     id: 'sakura', name: 'Sakura Haruno', era: 'Shippuden', archetype: 'Rushdown',
-    hp: 105, chakra: 10, natures: ['earth', 'water'],
+    hp: 105, chakra: 10, speed: 6, natures: ['earth', 'water'],
     sprite: 'sprites/sakura-shippuden.webp', face: 'sprites/sakura-shippuden-face.webp',
     awakenSprite: 'sprites/sakura-strength-of-a-hundred.webp', awakenFace: 'sprites/sakura-strength-of-a-hundred-face.webp',
     blurb: 'She breaks the battlefield and outlasts you.',
@@ -123,7 +125,7 @@ export const SHINOBI = {
   },
   lee: {
     id: 'lee', name: 'Rock Lee', era: 'Shippuden', archetype: 'Rushdown',
-    hp: 105, chakra: 10, stamina: true, regen: 3, natures: [],
+    hp: 105, chakra: 10, speed: 10, stamina: true, regen: 3, natures: [],
     sprite: 'sprites/rock-lee-shippuden.webp', face: 'sprites/rock-lee-shippuden-face.webp',
     awakenSprite: 'sprites/rock-lee-shippuden-gates.webp', awakenFace: 'sprites/rock-lee-shippuden-gates-face.webp',
     blurb: 'All-in Taijutsu that pays for power with his own HP.',
@@ -137,7 +139,7 @@ export const SHINOBI = {
   },
   gaara: {
     id: 'gaara', name: 'Gaara', era: 'Shippuden (Kazekage)', archetype: 'Zoner',
-    hp: 95, chakra: 13, natures: ['earth', 'wind'],
+    hp: 95, chakra: 13, speed: 3, natures: ['earth', 'wind'],
     sprite: 'sprites/gaara-shippuden.webp', face: 'sprites/gaara-shippuden-face.webp',
     blurb: 'An unbreakable wall that buries you from the Back column.',
     signature: { name: 'Sand Meter', text: 'Gains 1 sand per turn (+2 more when he Guards), max 10. Ultimate Defense spends 3 sand automatically whenever he\'s hit, halving the damage.' },
@@ -150,7 +152,7 @@ export const SHINOBI = {
   },
   shikamaru: {
     id: 'shikamaru', name: 'Shikamaru Nara', era: 'Shippuden', archetype: 'Trapper',
-    hp: 95, chakra: 11, natures: ['yin', 'fire'],
+    hp: 95, chakra: 11, speed: 4, natures: ['yin', 'fire'],
     sprite: 'sprites/shikamaru-shippuden.webp', face: 'sprites/shikamaru-shippuden-face.webp',
     blurb: 'He wins the fight three turns before it happens.',
     signature: { name: 'Shadow Plans', text: 'Keeps up to 3 hidden shadows on enemy tiles (the opponent only sees the count). A shadow arms the turn after it\'s placed. If the opponent ends a Move on an armed shadow, they\'re Caught: their Action that turn is cancelled.' },
@@ -163,7 +165,7 @@ export const SHINOBI = {
   },
   kakashi: {
     id: 'kakashi', name: 'Kakashi Hatake', era: 'Shippuden', archetype: 'Adapter',
-    hp: 100, chakra: 10, regen: 1, natures: ['lightning', 'water', 'earth'],
+    hp: 100, chakra: 10, speed: 8, regen: 1, natures: ['lightning', 'water', 'earth'],
     sprite: 'sprites/kakashi.webp', face: 'sprites/kakashi-face.webp',
     awakenSprite: 'sprites/kakashi-mangekyo.webp', awakenFace: 'sprites/kakashi-mangekyo-face.webp',
     blurb: 'He shows up with a plan for whatever you brought.',
@@ -177,7 +179,7 @@ export const SHINOBI = {
   },
   deidara: {
     id: 'deidara', name: 'Deidara', era: 'Shippuden', archetype: 'Zoner / Trapper',
-    hp: 90, chakra: 12, natures: ['earth', 'lightning'],
+    hp: 90, chakra: 12, speed: 5, natures: ['earth', 'lightning'],
     sprite: 'sprites/deidara.webp', face: 'sprites/deidara-face.webp',
     blurb: 'He turns your side of the arena into a minefield.',
     signature: { name: 'Clay Charges', text: 'Places clay on enemy tiles (max 5). Katsu! detonates them all: 10 to a shinobi on a charge, 4 if next to one. Flight: while in his Back column, Dash and Close attacks can\'t reach him.' },

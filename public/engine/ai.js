@@ -86,6 +86,14 @@ function scoreAction(state, me, foe, mv, o, tgt, foeTiles, seed) {
       case 'dropWeights': s = 10; break;
       case 'genRelease': s = me.st.burn || me.st.scalpel ? 10 : 0; break;
       case 'thinkingPose': s = me.chakra <= 4 ? 12 : 3; break;
+      case 'sweep': {
+        const near = t => Math.abs(t.r - mv.r) + Math.abs(t.c - mv.c) <= 1;
+        const traps = state.objects.filter(x => x.side === me.id && x.owner !== me.id && !x.hidden && near(x)).length;
+        let terr = 0;
+        for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) { const cell = state.terrain[me.id][r][c]; if (cell && cell.type !== 'sand' && near({ r, c })) terr++; }
+        s = traps * 8 + terr * 4 + (state.objects.some(x => x.side === me.id && x.owner !== me.id && x.hidden) ? 3 : 0);
+        break;
+      }
       default: s = 2;
     }
     return s + (chakraAfter < 2 ? -3 : 0);

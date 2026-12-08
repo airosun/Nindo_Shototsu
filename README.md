@@ -27,7 +27,7 @@ There are no dependencies, and it runs on Node 18+. `render.yaml` deploys it to 
 - **Turns:** both players lock in a Move and an Action at the same time, with no planning timer. The turn then plays out one step at a time: the faster shinobi (Speed rating) moves first and acts first, but actions count as simultaneous.
 - **Clear the Ground:** a universal action (1 chakra, every 3 turns) that destroys enemy traps and wipes terrain on your tile and the 4 around it.
 - **Triangle clashes:** Taijutsu beats Genjutsu, Genjutsu beats Ninjutsu, Ninjutsu beats Taijutsu. When two Ninjutsu clash, the nature wheel decides.
-- **Substitution:** 3 stocks per round. You can use one as a reaction to any instance of damage, with a 5-second window and a landing tile you choose.
+- **Substitution:** 3 stocks per round. You can use one as a reaction to any instance of damage (no timer), and you choose where to land.
 - **Charged jutsu:** these light up their zone and land the next turn.
 - **Terrain:** water, scorched, sand and cracked tiles.
 - **Hidden information:** Shikamaru's shadows, Explosive Tags, Deidara's spiders, Naruto's clones (to the opponent they look exactly like him), and Hidden Mist / Smoke Bomb.

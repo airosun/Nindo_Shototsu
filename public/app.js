@@ -256,10 +256,8 @@ function showReaction() {
     ${pr.lethal ? '<div class="lethal">LETHAL</div>' : `<div class="muted small">You have ${me.hp} HP</div>`}
     <div class="small muted" style="margin-top:8px">Substitute to cancel this hit and reappear on a tile of your grid. Tap where to land (optional):</div>
     <div class="mini">${mini}</div>
-    <div class="timer" style="margin:6px 0"><i id="rt" style="width:100%"></i></div>
     <div class="btns">${opts}<button class="ghost" data-act="react" data-use="none">Take the hit</button></div>
   </div>`);
-  startTimer(CONST.reactSeconds, () => react('none'), 'rt', true);
 }
 function react(use) {
   const st = app.match, pr = st.prompt;
@@ -296,14 +294,13 @@ async function playEvents() {
   const viewer = app.mode === 'cpu' ? 0 : null;
   for (const e of fresh) {
     app.ui.played = e.seq;
-    app.ui.banner = e.text; app.ui.bannerKind = e.t === 'clash' ? 'clash' : '';
-    if (e.t === 'reveal' && e.order) app.ui.banner += ` — ${st.players[e.order[0]].name} is faster`;
+    app.ui.banner = e.text; app.ui.bannerKind = e.t === 'clash' ? 'clash' : e.t === 'phase' ? 'phase' : e.t === 'announce' ? 'announce' : '';
     renderBattle(viewer, true, viewFromSnap(st, e.snap));
     if (e.t === 'hit' || e.t === 'self') { flashToken(e.target ?? e.p); floatAt(e.target ?? e.p, `-${e.amount}`); }
     if (e.t === 'heal') floatAt(e.p, `+${e.amount}`, 'heal');
     if (e.t === 'sub') floatAt(e.p, e.kind === 'clone' ? 'Poof!' : 'Log!', 'sub');
     if (e.tiles || e.zone) flashTiles(e);
-    const wait = e.t === 'clash' ? 1200 : e.t === 'reveal' ? 700 : ['hit', 'sub', 'land', 'ko', 'match', 'awaken', 'charge', 'trap'].includes(e.t) ? 850 : 520;
+    const wait = e.t === 'clash' ? 1400 : e.t === 'phase' ? 1000 : e.t === 'reveal' ? 900 : ['announce', 'move', 'hit', 'sub', 'land', 'ko', 'match', 'awaken', 'charge', 'trap'].includes(e.t) ? 1100 : 800;
     await sleep(app.fast ? wait * 0.4 : wait);
   }
   renderBattle(viewer, true);

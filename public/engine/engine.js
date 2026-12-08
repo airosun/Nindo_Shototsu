@@ -301,7 +301,7 @@ function beginResolution(state) {
     return actionName(pl.action.id);
   });
   state.order = speedOrder(state);
-  ev(state, { t: 'reveal', text: `Turn ${state.turn}: ${state.players[0].name} — ${names[0]} · ${state.players[1].name} — ${names[1]}`, actions: names, order: [...state.order] });
+  ev(state, { t: 'reveal', text: `Turn ${state.turn} — both plans are locked in.`, actions: names, order: [...state.order] });
   // free per-turn choices
   state.players.forEach(p => {
     const pl = state.plans[p.id];
@@ -338,9 +338,13 @@ export function answerPrompt(state, pid, answer) {
 
 const HANDLERS = {
   moves(state) {
+    const [f, s2] = state.order.map(i => state.players[i]);
+    const sf = speedOf(f), ss = speedOf(s2);
+    ev(state, { t: 'phase', text: `Movement phase — ${f.name} is ${sf === ss ? 'quicker this turn (Speed tie)' : `faster (Speed ${sf} vs ${ss})`}` });
     for (const p of state.order.map(i => state.players[i])) {
       const pl = state.plans[p.id];
-      if (p.st.boundNow) { if (!same(pl.move, p.pos)) ev(state, { t: 'status', p: p.id, text: `${p.name} is Bound and can't move!` }); continue; }
+      if (p.st.boundNow) { ev(state, { t: 'status', p: p.id, text: `${p.name} is Bound and can't move!` }); continue; }
+      if (same(pl.move, p.pos)) { ev(state, { t: 'move', p: p.id, from: { ...p.pos }, to: { ...p.pos }, text: `${p.name} holds position at ${tileName(p.pos)}.` }); continue; }
       const from = { ...p.pos };
       if (isCracked(state, p.id, pl.move) && !same(pl.move, from)) continue;
       p.pos = { ...pl.move };
@@ -411,47 +415,93 @@ const HANDLERS = {
   },
 
   act(state) {
+    ev(state, { t: 'phase', text: 'Action phase' });
     const acts = [];
     for (const p of state.order.map(i => state.players[i])) {
       const pl = state.plans[p.id];
-      if (!pl.action || pl.action.id === 'stunned') { if (pl.action?.id === 'stunned') ev(state, { t: 'status', p: p.id, text: `${p.name} is trapped in Genjutsu and can't act!` }); continue; }
-      if (p.st.caught) { continue; }
+      const base = { pid: p.id, id: pl.action?.id || null, jid: null, target: null, skip: null };
+      if (!pl.action) { acts.push({ ...base, skip: 'none' }); continue; }
+      if (pl.action.id === 'stunned') { acts.push({ ...base, skip: 'stunned' }); continue; }
+      if (p.st.caught) { acts.push({ ...base, skip: 'caught' }); continue; }
       const id = pl.action.id;
       const copied = id.startsWith('copy:');
       const jid = copied ? id.slice(5) : id;
       const j = id === 'awaken' ? null : jutsuInfo(jid);
-      // re-validate (state may have changed since planning)
-      const cost = id === 'awaken' ? 0 : jutsuCost(state, p, id);
+      const a = { ...base, jid, target: pl.action.target ? { ...pl.action.target } : null };
+      // re-validate (state may have changed since planning) and pay now — the action is committed
       if (id !== 'awaken') {
+        const cost = jutsuCost(state, p, id);
         const blocked = actionBlock(state, p, jid, {});
-        if (cost > p.chakra || blocked) { ev(state, { t: 'fizzle', p: p.id, text: `${p.name}'s ${j.name} fizzles (${blocked || 'not enough chakra'}).` }); continue; }
+        if (cost > p.chakra || blocked) { acts.push({ ...a, skip: 'fizzle', why: blocked || `not enough ${usesStamina(p) ? 'stamina' : 'chakra'}` }); continue; }
         p.chakra -= cost;
         if (p.st.scalpel && !(jid in UNIVERSAL) && cost > 0) p.st.scalpel = false;
         if (j.nature === 'fire') p.lastFireTurn = state.turn;
         if (j.nature === 'lightning') p.turnFlags.usedLightning = true;
         if (jid === p.tool) p.toolUsed = true;
         if (jid === 'sharinganGenjutsu') p.sig.tomoe -= 3;
+        if (a.target && p.st.blind && (j.pattern === 'tile' || j.pattern === 'cross')) { a.target = { ...pick(state, ALL_TILES) }; p.st.blind = false; a.blinded = true; }
       }
-      let target = pl.action.target ? { ...pl.action.target } : null;
-      if (target && p.st.blind && j && (j.pattern === 'tile' || j.pattern === 'cross')) {
-        target = { ...pick(state, ALL_TILES) };
-        p.st.blind = false;
-        ev(state, { t: 'status', p: p.id, text: `${p.name} is blinded — the jutsu goes astray!` });
-      }
-      acts.push({ p, id, jid, j, target });
+      acts.push(a);
     }
-    // 1. utilities & self effects
-    for (const a of acts) if (a.id === 'awaken' || isUtility(a.j)) doUtility(state, a);
-    // 2. charged declarations
-    for (const a of acts) if (a.j?.charged) declareCharged(state, a);
-    // 3. attacks
-    const attacks = acts.filter(a => a.j && !a.j.charged && isAttack(a.j));
-    for (const a of attacks) if (a.j.pattern === 'dash') doDash(state, a);
-    for (const a of attacks) a.would = wouldHit(state, a, opp(state, a.p));
-    if (attacks.length === 2 && attacks.every(a => a.would && clashable(a.j))) resolveClash(state, attacks);
-    const steps = [];
-    for (const a of attacks) if (!a.cancelled) steps.push({ op: 'atk', a: { pid: a.p.id, id: a.id, jid: a.jid, target: a.target } });
-    state.queue.unshift(...steps);
+    // Actions count as simultaneous: defensive stances are up before anyone's attack lands.
+    for (const a of acts) {
+      if (a.skip) continue;
+      const p = state.players[a.pid];
+      if (a.jid === 'guard') p.st.guardNow = true;
+      if (a.jid === 'charge') p.st.chargingNow = true;
+      if (a.jid === 'mudWall') p.st.mudWallNow = true;
+      if (a.jid === 'clayClone') p.st.clayClone = true;
+      if (a.jid === 'genRelease') p.st.genImmune = true;
+    }
+    // Clash check uses where everyone will be after any dash.
+    const attacks = acts.filter(a => !a.skip && a.id !== 'awaken' && !jutsuInfo(a.jid).charged && isAttack(jutsuInfo(a.jid)));
+    if (attacks.length === 2) {
+      const live = attacks.map(a => ({ a, p: state.players[a.pid], id: a.id, jid: a.jid, j: jutsuInfo(a.jid), target: a.target }));
+      const saved = live.map(x => ({ ...x.p.pos }));
+      for (const x of live) if (x.j.pattern === 'dash') { const to = dashTarget(state, x.p); if (to) x.p.pos = to; else x.dashBlocked = true; }
+      for (const x of live) x.would = wouldHit(state, x, opp(state, x.p));
+      live.forEach((x, i) => { x.p.pos = saved[i]; });
+      if (live.every(x => x.would && clashable(x.j))) {
+        const out = resolveClash(state, live);
+        // the clash is announced when the first of the two actions plays out
+        live[0].a.clashEvents = out;
+        // both clashing shinobi dash in together when the clash plays out
+        live[0].a.clashDashers = live.filter(x => x.j.pattern === 'dash').map(x => x.p.id);
+        if (live[1].j.pattern === 'dash') live[1].a.dashDone = true;
+        for (const x of live) if (x.cancelled) x.a.cancelled = true;
+      }
+    }
+    state.queue.unshift(...acts.map(a => ({ op: 'actor', a })));
+  },
+
+  actor(state, step) {
+    const a = step.a;
+    const p = state.players[a.pid], d = opp(state, p);
+    const say = (t, text, extra = {}) => ev(state, { t, p: p.id, text, ...extra });
+    if (a.skip === 'none') return;
+    if (a.skip === 'stunned') return say('status', `${p.name} is trapped in Genjutsu and can't act!`);
+    if (a.skip === 'caught') return say('status', `${p.name} is held by the shadow — no action this turn.`);
+    const j = a.id === 'awaken' ? null : jutsuInfo(a.jid);
+    if (a.skip === 'fizzle') return say('fizzle', `${p.name} tries ${j.name}, but it fizzles (${a.why}).`);
+    if (a.id === 'awaken') return awaken(state, p);
+    const name = (a.id.startsWith('copy:') ? 'copied ' : '') + j.name;
+    if (j.charged) return declareCharged(state, { p, id: a.id, jid: a.jid, j, target: a.target });
+    if (isUtility(j)) return doUtility(state, { p, id: a.id, jid: a.jid, j, target: a.target });
+    // attacks
+    say('announce', `${p.name} uses ${name}!`);
+    if (a.blinded) say('status', `${p.name} is blinded — the jutsu goes astray!`);
+    const live = { p, id: a.id, jid: a.jid, j, target: a.target };
+    if (a.clashEvents) {
+      for (const pid of a.clashDashers || []) {
+        const x = { p: state.players[pid] };
+        doDash(state, x);
+        if (pid === p.id) live.dashBlocked = x.dashBlocked;
+      }
+      for (const e of a.clashEvents) ev(state, e);
+    }
+    if (a.cancelled) return say('fizzle', `${p.name}'s ${j.name} is overpowered in the clash.`);
+    if (j.pattern === 'dash' && !a.dashDone && !(a.clashDashers || []).includes(p.id)) doDash(state, live);
+    attackStep(state, { a: { pid: p.id, id: a.id, jid: a.jid, target: a.target, dashBlocked: live.dashBlocked } });
   },
 
   atk(state, step) { attackStep(state, step); },
@@ -602,13 +652,16 @@ function setTerrain(state, side, t, type, turns) {
   state.terrain[side][t.r][t.c] = { type, turns };
 }
 
+function dashTarget(state, p) {
+  if (terrainAt(state, p.id, p.pos)?.type === 'sand' && p.pos.c !== 2) return null;
+  for (let c = 2; c > p.pos.c; c--) { const t = { r: p.pos.r, c }; if (!isCracked(state, p.id, t)) return t; }
+  return { ...p.pos };
+}
 function doDash(state, a) {
   const p = a.p;
-  if (terrainAt(state, p.id, p.pos)?.type === 'sand') { a.dashBlocked = true; ev(state, { t: 'status', p: p.id, text: `${p.name} is slowed by sand and can't dash!` }); return; }
-  for (let c = 2; c > p.pos.c; c--) {
-    const t = { r: p.pos.r, c };
-    if (!isCracked(state, p.id, t)) { const from = { ...p.pos }; p.pos = t; ev(state, { t: 'move', p: p.id, from, to: { ...t }, dash: true, text: `${p.name} dashes in!` }); break; }
-  }
+  const to = dashTarget(state, p);
+  if (!to) { a.dashBlocked = true; ev(state, { t: 'status', p: p.id, text: `${p.name} is slowed by sand and can't dash!` }); return; }
+  if (!same(to, p.pos)) { const from = { ...p.pos }; p.pos = to; ev(state, { t: 'move', p: p.id, from, to: { ...to }, dash: true, text: `${p.name} dashes to ${tileName(to)}!` }); }
 }
 
 /** Enemy tiles covered by an attack (in the defender's coordinates). */
@@ -672,6 +725,7 @@ function natureOf(j) { const n = NATURES[j.nature]; return n?.counts || (j.natur
 function natureBeats(j1, j2) { return natureOf(j1).some(n => natureOf(j2).includes(BEATS[n])); }
 
 function resolveClash(state, attacks) {
+  const out = [];
   const [A, B] = attacks;
   const order = { tai: 'gen', gen: 'nin', nin: 'tai' }; // key beats value
   let winner = null, both = false, cancelBoth = false;
@@ -698,7 +752,7 @@ function resolveClash(state, attacks) {
     for (const x of [A, B]) {
       if (x.p.shinobi === 'sasuke' && winner !== x && x.p.sig.tomoe >= 1) {
         x.p.sig.tomoe -= 1; winner = x; both = false; cancelBoth = false;
-        ev(state, { t: 'status', p: x.p.id, text: `${x.p.name}'s Sharingan sees through it (−1 Tomoe)!` });
+        out.push({ t: 'status', p: x.p.id, text: `${x.p.name}'s Sharingan sees through it (−1 Tomoe)!` });
         break;
       }
     }
@@ -707,13 +761,14 @@ function resolveClash(state, attacks) {
   if (winner) {
     const loser = winner === A ? B : A;
     loser.cancelled = true;
-    ev(state, { t: 'clash', winner: winner.p.id, text: `CLASH! ${nameOf(winner)} overpowers ${nameOf(loser)}!`, types: [tA, tB] });
+    out.push({ t: 'clash', winner: winner.p.id, text: `CLASH! ${nameOf(winner)} overpowers ${nameOf(loser)}!`, types: [tA, tB] });
   } else if (cancelBoth) {
     A.cancelled = B.cancelled = true;
-    ev(state, { t: 'clash', winner: null, text: `CLASH! ${nameOf(A)} and ${nameOf(B)} cancel out in an explosion!`, types: [tA, tB] });
+    out.push({ t: 'clash', winner: null, text: `CLASH! ${nameOf(A)} and ${nameOf(B)} cancel out in an explosion!`, types: [tA, tB] });
   } else if (both) {
-    ev(state, { t: 'clash', winner: null, text: `CLASH! ${nameOf(A)} and ${nameOf(B)} trade blows!`, types: [tA, tB] });
+    out.push({ t: 'clash', winner: null, text: `CLASH! ${nameOf(A)} and ${nameOf(B)} trade blows!`, types: [tA, tB] });
   }
+  return out;
 }
 
 // ------------------------------------------------------------------ damage
@@ -765,8 +820,7 @@ export function calcDamage(state, p, d, j, a) {
 function attackStep(state, step) {
   const p = state.players[step.a.pid], d = opp(state, p);
   const j = jutsuInfo(step.a.jid);
-  const a = { p, id: step.a.id, jid: step.a.jid, j, target: step.a.target };
-  if (j.pattern === 'dash' && terrainAt(state, p.id, p.pos)?.type === 'sand' && p.pos.c !== 2) a.dashBlocked = true;
+  const a = { p, id: step.a.id, jid: step.a.jid, j, target: step.a.target, dashBlocked: !!step.a.dashBlocked };
   const cov = coverage(state, a, d);
   // clones in the pattern pop (range permitting)
   if (j.pattern !== 'charges' && rangeOk(a, d)) popClonesIn(state, d, cov);

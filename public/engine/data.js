@@ -56,6 +56,7 @@ export const PATTERNS = {
   reaction: 'Reaction (not an Action)',
   place: 'Chosen enemy tile',
   sweep: 'Your tile and the 4 around it',
+  flicker: 'An adjacent tile of your grid',
 };
 
 const R_ANY = [2, 6], R_CLOSE = [2, 2], R_MID = [3, 4], R_FAR = [5, 6], R_MIDFAR = [3, 6];
@@ -66,13 +67,14 @@ export const UNIVERSAL = {
   kunai: { id: 'kunai', name: 'Kunai Throw', type: 'tool', cost: 0, pattern: 'row', range: R_ANY, dmg: 4, noClash: true, desc: '4 damage. Never clashes.' },
   guard: { id: 'guard', name: 'Guard', type: 'util', cost: 0, pattern: 'self', desc: 'Halve Taijutsu and Ninjutsu damage this turn (Genjutsu goes through). +1 chakra.' },
   charge: { id: 'charge', name: 'Charge Chakra', type: 'util', cost: 0, pattern: 'self', desc: '+4 chakra. You take +25% damage this turn.' },
+  flicker: { id: 'flicker', name: 'Body Flicker', type: 'util', cost: 1, pattern: 'flicker', target: 'ownTile', desc: 'Phase 2: flash to an adjacent tile before any attack this phase lands. Dodges aimed attacks; you make no attack.' },
   sweep: { id: 'sweep', name: 'Clear the Ground', type: 'util', cost: 1, pattern: 'sweep', cooldown: 3, desc: 'Destroy enemy traps (shadows, tags, clay) and wipe terrain on your tile and the 4 around it. Usable every 3 turns.' },
 };
 
 // ---------------------------------------------------------------- ninja tools (once per round)
 export const TOOLS = {
-  tag: { id: 'tag', name: 'Explosive Tag', type: 'tool', cost: 0, pattern: 'place', target: 'enemyTile', desc: 'Hide a trap on an enemy tile: 12 damage to whoever ends a Move there (armed next turn).' },
-  smoke: { id: 'smoke', name: 'Smoke Bomb', type: 'tool', cost: 0, pattern: 'self', desc: 'For the next turn, the opponent can\'t see which tile you\'re on.' },
+  tag: { id: 'tag', name: 'Explosive Tag', type: 'tool', cost: 0, pattern: 'place', target: 'enemyTile', desc: 'Hide a trap on an enemy tile: 12 damage to whoever moves onto it (armed next turn).' },
+  smoke: { id: 'smoke', name: 'Smoke Bomb', type: 'tool', cost: 0, pattern: 'self', desc: 'Setup: the opponent can\'t see which tile you\'re on during this turn\'s Phase 2.' },
   pill: { id: 'pill', name: 'Soldier Pill', type: 'tool', cost: 0, pattern: 'self', desc: '+5 chakra (or stamina) immediately.' },
   wire: { id: 'wire', name: 'Wire Strings', type: 'tool', cost: 0, pattern: 'row', range: R_ANY, dmg: 0, noClash: true, desc: 'Your row: the target is Bound (can\'t move next turn).' },
   windmill: { id: 'windmill', name: 'Windmill Shuriken', type: 'tool', cost: 0, pattern: 'row', range: R_FAR, dmg: 14, noClash: true, desc: 'Row, Far range: 14 damage. Never clashes.' },
@@ -83,11 +85,11 @@ export const TOOLS = {
 export const SHINOBI = {
   naruto: {
     id: 'naruto', name: 'Naruto Uzumaki', era: 'Shippuden', archetype: 'Swarm',
-    hp: 110, chakra: 12, speed: 7, natures: ['wind'],
+    hp: 100, chakra: 12, speed: 7, natures: ['wind'],
     sprite: 'sprites/naruto-shippuden.webp', face: 'sprites/naruto-shippuden-face.webp',
     awakenSprite: 'sprites/naruto-kurama-link-mode.webp', awakenFace: 'sprites/naruto-kurama-link-mode-face.webp',
     blurb: 'The never-give-up brawler who wins by numbers.',
-    signature: { name: 'Shadow Clones', text: 'Clones stand on empty tiles of his grid and look exactly like him to the opponent. Any attack that covers a clone pops it; Naruto is only hurt if his own tile is covered. Each clone adds +3 to his Taijutsu (up to 3 clones).' },
+    signature: { name: 'Shadow Clones', text: 'Clones stand on empty tiles of his grid and look exactly like him to the opponent. Any attack that covers a clone pops it, and a single-target Ninjutsu (Close, Dash or Tile — but not sand) that would hit Naruto strikes a clone instead 33% of the time per clone (max 66%). Each clone adds +3 to his Taijutsu (up to 3 clones).' },
     jutsu: ['multiClone', 'uzumakiBarrage', 'rasengan', 'cloneSwap', 'cloneAmbush', 'rasenshuriken'],
     paths: {
       swarm: { name: 'Swarm Path', text: 'Multi Shadow Clone costs 2 and the cap is 6 clones, but Rasengan only gets +3 from a clone.' },
@@ -97,21 +99,21 @@ export const SHINOBI = {
   },
   sasuke: {
     id: 'sasuke', name: 'Sasuke Uchiha', era: 'Shippuden', archetype: 'Duelist',
-    hp: 100, chakra: 11, speed: 9, natures: ['fire', 'lightning'],
+    hp: 80, chakra: 10, speed: 9, natures: ['fire', 'lightning'],
     sprite: 'sprites/sasuke-shippuden.webp', face: 'sprites/sasuke-shippuden-face.webp',
     awakenSprite: 'sprites/sasuke-susanoo.webp', awakenFace: 'sprites/sasuke-susanoo-face.webp',
     blurb: 'He wins one perfect read at a time.',
-    signature: { name: 'Sharingan', text: 'Gains 1 Tomoe (max 3) each turn he takes no damage. 1 Tomoe is spent automatically to win a same-type clash. 2 Tomoe: Read (lock only a Move; pick the Action after seeing moves). 3 Tomoe: Genjutsu: Sharingan.' },
+    signature: { name: 'Sharingan', text: 'Gains 1 Tomoe (max 3) each turn he takes no damage and doesn\'t Substitute, and loses 1 whenever he\'s hit. 2 Tomoe are spent automatically to win a clash he would otherwise lose. 2 Tomoe: Read (Phase 2: see the type of the opponent\'s locked action). 3 Tomoe: Genjutsu: Sharingan. While he has a Tomoe, Close and Dash Taijutsu miss him 30% of the time.' },
     jutsu: ['fireball', 'phoenixFlower', 'chidori', 'chidoriCurrent', 'lionCombo', 'kirin'],
     paths: {
-      avenger: { name: 'Avenger Path', text: 'Lightning jutsu cost 1 less.' },
+      avenger: { name: 'Avenger Path', text: 'Chidori deals +4 damage.' },
       flame: { name: 'Flame Path', text: 'Fire Scorch lasts the whole round.', jutsu: 'amaterasu' },
     },
     awakening: { name: 'Mangekyō Sharingan (Susano\'o)', text: 'Takes half damage from everything, and Tomoe refill to 3 each turn.' },
   },
   sakura: {
     id: 'sakura', name: 'Sakura Haruno', era: 'Shippuden', archetype: 'Rushdown',
-    hp: 105, chakra: 10, speed: 6, natures: ['earth', 'water'],
+    hp: 120, chakra: 10, speed: 7, natures: ['earth', 'water'],
     sprite: 'sprites/sakura-shippuden.webp', face: 'sprites/sakura-shippuden-face.webp',
     awakenSprite: 'sprites/sakura-strength-of-a-hundred.webp', awakenFace: 'sprites/sakura-strength-of-a-hundred-face.webp',
     blurb: 'She breaks the battlefield and outlasts you.',
@@ -139,10 +141,10 @@ export const SHINOBI = {
   },
   gaara: {
     id: 'gaara', name: 'Gaara', era: 'Shippuden (Kazekage)', archetype: 'Zoner',
-    hp: 95, chakra: 13, speed: 3, natures: ['earth', 'wind'],
+    hp: 100, chakra: 13, speed: 3, natures: ['earth', 'wind'],
     sprite: 'sprites/gaara-shippuden.webp', face: 'sprites/gaara-shippuden-face.webp',
     blurb: 'An unbreakable wall that buries you from the Back column.',
-    signature: { name: 'Sand Meter', text: 'Gains 1 sand per turn (+2 more when he Guards), max 10. Ultimate Defense spends 3 sand automatically whenever he\'s hit, halving the damage.' },
+    signature: { name: 'Sand Meter', text: 'Gains 2 sand per turn (+2 more when he Guards), max 10. Ultimate Defense spends 3 sand automatically whenever he\'s hit, halving the damage — but not while he stands on a Water tile.' },
     jutsu: ['sandCoffin', 'sandBurial', 'sandShuriken', 'sandTsunami', 'sandArmor', 'thirdEye'],
     paths: {
       shield: { name: 'Shield Path', text: 'Ultimate Defense costs only 2 sand.' },
@@ -152,10 +154,10 @@ export const SHINOBI = {
   },
   shikamaru: {
     id: 'shikamaru', name: 'Shikamaru Nara', era: 'Shippuden', archetype: 'Trapper',
-    hp: 95, chakra: 11, speed: 4, natures: ['yin', 'fire'],
+    hp: 115, chakra: 13, speed: 6, natures: ['yin', 'fire'],
     sprite: 'sprites/shikamaru-shippuden.webp', face: 'sprites/shikamaru-shippuden-face.webp',
     blurb: 'He wins the fight three turns before it happens.',
-    signature: { name: 'Shadow Plans', text: 'Keeps up to 3 hidden shadows on enemy tiles (the opponent only sees the count). A shadow arms the turn after it\'s placed. If the opponent ends a Move on an armed shadow, they\'re Caught: their Action that turn is cancelled.' },
+    signature: { name: 'Shadow Plans', text: 'Keeps up to 3 hidden shadows on enemy tiles (the opponent only sees the count). He always has a plan B: 4 Substitution stocks instead of 3. A shadow arms the turn after it\'s placed. If the opponent moves onto an armed shadow, they\'re Caught: their actions that turn are cancelled.' },
     jutsu: ['layPlan', 'shadowPossession', 'neckBind', 'shadowSewing', 'flashTag', 'thinkingPose'],
     paths: {
       strategist: { name: 'Strategist Path', text: 'Up to 4 shadows, and he hides a free shadow whenever an attack misses him.' },
@@ -165,7 +167,7 @@ export const SHINOBI = {
   },
   kakashi: {
     id: 'kakashi', name: 'Kakashi Hatake', era: 'Shippuden', archetype: 'Adapter',
-    hp: 100, chakra: 10, speed: 8, regen: 1, natures: ['lightning', 'water', 'earth'],
+    hp: 110, chakra: 12, speed: 8, regen: 2, natures: ['lightning', 'water', 'earth'],
     sprite: 'sprites/kakashi.webp', face: 'sprites/kakashi-face.webp',
     awakenSprite: 'sprites/kakashi-mangekyo.webp', awakenFace: 'sprites/kakashi-mangekyo-face.webp',
     blurb: 'He shows up with a plan for whatever you brought.',
@@ -179,14 +181,14 @@ export const SHINOBI = {
   },
   deidara: {
     id: 'deidara', name: 'Deidara', era: 'Shippuden', archetype: 'Zoner / Trapper',
-    hp: 90, chakra: 12, speed: 5, natures: ['earth', 'lightning'],
+    hp: 100, chakra: 12, speed: 5, natures: ['earth', 'lightning'],
     sprite: 'sprites/deidara.webp', face: 'sprites/deidara-face.webp',
     blurb: 'He turns your side of the arena into a minefield.',
-    signature: { name: 'Clay Charges', text: 'Places clay on enemy tiles (max 5). Katsu! detonates them all: 10 to a shinobi on a charge, 4 if next to one. Flight: while in his Back column, Dash and Close attacks can\'t reach him.' },
+    signature: { name: 'Clay Charges', text: 'Places clay on enemy tiles (max 5). Katsu! detonates them all: 9 to a shinobi on a charge, 3 if next to one. Flight: while in his Back column, Close and Dash Taijutsu can\'t reach him.' },
     jutsu: ['c1Birds', 'c1Spiders', 'katsu', 'c2Dragon', 'c3', 'clayClone'],
     paths: {
       artist: { name: 'Artist Path', text: 'C3 costs 6, and each charge left at the end of a round becomes Awakening gauge for the next.' },
-      saboteur: { name: 'Saboteur Path', text: 'All C1 charges are hidden, and Katsu! deals 12 per charge.' },
+      saboteur: { name: 'Saboteur Path', text: 'All C1 charges are hidden, and Katsu! deals 11 per charge.' },
     },
     awakening: { name: 'C4 Karura', text: 'For 3 turns the opponent takes 5 unavoidable damage each turn, unless they used a Lightning jutsu that turn.' },
   },
@@ -206,60 +208,60 @@ export const JUTSU = {
   frogKata: { name: 'Frog Kata', type: 'tai', cost: 2, pattern: 'close', range: R_CLOSE, dmg: 12, pierce: true, path: true, desc: '12. Hits through Guard.' },
 
   // Sasuke
-  fireball: { name: 'Fire Style: Fireball', type: 'nin', nature: 'fire', cost: 3, pattern: 'row', range: R_MID, dmg: 14, desc: '14. Scorches the tile hit.' },
+  fireball: { name: 'Fire Style: Fireball', type: 'nin', nature: 'fire', cost: 3, pattern: 'row', range: R_MID, dmg: 11, desc: '11. Scorches the tile hit.' },
   phoenixFlower: { name: 'Phoenix Flower', type: 'nin', nature: 'fire', cost: 2, pattern: 'row', range: R_FAR, dmg: 12, desc: '3 hits of 4. Guard only blocks 1 hit.' },
-  chidori: { name: 'Chidori', type: 'nin', nature: 'lightning', cost: 4, pattern: 'dash', dmg: 20, desc: '20.' },
-  chidoriCurrent: { name: 'Chidori Current', type: 'nin', nature: 'lightning', cost: 3, pattern: 'frontcol', dmg: 10, desc: '10 to the enemy Front column. A Taijutsu that hits him this turn takes 8 back.' },
+  chidori: { name: 'Chidori', type: 'nin', nature: 'lightning', cost: 5, pattern: 'dash', dmg: 12, desc: '12.' },
+  chidoriCurrent: { name: 'Chidori Current', type: 'nin', nature: 'lightning', cost: 3, pattern: 'frontcol', dmg: 10, needFront: true, desc: '10 to the enemy Front column. Sasuke must be in his Front column. A Taijutsu that hits him this turn takes 12 back.' },
   lionCombo: { name: 'Lion Combo', type: 'tai', cost: 2, pattern: 'close', range: R_CLOSE, dmg: 14, desc: '14.' },
   kirin: { name: 'Kirin', type: 'nin', nature: 'lightning', cost: 7, pattern: 'area', dmg: 28, charged: true, desc: 'Charged. 28 to the whole enemy grid. Only if he used a Fire jutsu in the last 2 turns.' },
   amaterasu: { name: 'Amaterasu', type: 'nin', nature: 'fire', cost: 5, pattern: 'tile', range: R_ANY, dmg: 12, target: 'enemyTile', path: true, desc: '12, and the target burns for 4 per turn until they Substitute.' },
-  sharinganGenjutsu: { name: 'Genjutsu: Sharingan', type: 'gen', cost: 0, pattern: 'row', range: R_ANY, dmg: 0, special: true, desc: 'Spend 3 Tomoe. Your row, any range: the target can\'t act next turn.' },
+  sharinganGenjutsu: { name: 'Genjutsu: Sharingan', type: 'gen', cost: 0, pattern: 'row', range: R_ANY, dmg: 0, special: true, desc: 'Spend 3 Tomoe. Your row, any range: the target loses their next Phase 2 action.' },
 
   // Sakura
-  cherryImpact: { name: 'Cherry Blossom Impact', type: 'tai', cost: 3, pattern: 'closecross', dmg: 16, desc: '16. Cracks every tile hit.' },
-  heavenKick: { name: 'Heavenly Kick of Pain', type: 'tai', cost: 4, pattern: 'dash', dmg: 18, desc: '18. Cracks the target\'s tile.' },
-  groundShatter: { name: 'Ground Shatter', type: 'tai', cost: 4, pattern: 'frontcol', dmg: 12, needFront: true, desc: '12 to the enemy Front column; cracks the whole column. Sakura must be in her Front column.' },
+  cherryImpact: { name: 'Cherry Blossom Impact', type: 'tai', cost: 3, pattern: 'closecross', dmg: 18, desc: '18. Cracks every tile hit.' },
+  heavenKick: { name: 'Heavenly Kick of Pain', type: 'tai', cost: 3, pattern: 'dash', dmg: 18, reach: 3, desc: '18. Cracks the target\'s tile.' },
+  groundShatter: { name: 'Ground Shatter', type: 'tai', cost: 4, pattern: 'frontcol', dmg: 14, needFront: false, desc: '14 to the enemy Front column from any distance; cracks the whole column.' },
   scalpel: { name: 'Chakra Scalpel', type: 'tai', cost: 2, pattern: 'close', range: R_CLOSE, dmg: 8, desc: '8. The target\'s next jutsu costs +2.' },
   mysticPalm: { name: 'Mystical Palm', type: 'util', cost: 3, pattern: 'self', desc: 'Heal 15. Twice per round (3 times on Medic Path).' },
   genRelease: { name: 'Genjutsu Release', type: 'util', cost: 1, pattern: 'self', desc: 'Remove harmful effects; immune to Genjutsu this turn.' },
 
   // Rock Lee
-  leafHurricane: { name: 'Leaf Hurricane', type: 'tai', cost: 1, pattern: 'close', range: R_CLOSE, dmg: 10, pierce: true, desc: '10. Breaks Guard.' },
-  dynamicEntry: { name: 'Dynamic Entry', type: 'tai', cost: 2, pattern: 'dash', reach: 4, dmg: 12, desc: '12. Dash that reaches one column further.' },
-  primaryLotus: { name: 'Primary Lotus', type: 'tai', cost: 3, pattern: 'close', range: R_CLOSE, dmg: 22, needGate: 1, desc: '22. Needs Gate 1. Lee can\'t move next turn.' },
+  leafHurricane: { name: 'Leaf Hurricane', type: 'tai', cost: 1, pattern: 'close', range: R_CLOSE, dmg: 14, pierce: true, desc: '14. Breaks Guard.' },
+  dynamicEntry: { name: 'Dynamic Entry', type: 'tai', cost: 2, pattern: 'dash', reach: 4, dmg: 14, desc: '14. A leaping Dash that reaches one column further — even a flying Deidara.' },
+  primaryLotus: { name: 'Primary Lotus', type: 'tai', cost: 3, pattern: 'close', range: R_CLOSE, dmg: 24, needGate: 1, desc: '24. Needs Gate 1. Lee can\'t move next turn.' },
   hiddenLotus: { name: 'Hidden Lotus', type: 'tai', cost: 5, pattern: 'close', range: R_CLOSE, dmg: 36, needGate: 3, desc: '36. Needs Gate 3. Lee takes 10.' },
   dropWeights: { name: 'Drop the Weights', type: 'util', cost: 0, pattern: 'self', desc: 'Once per round: +1 movement for the rest of the round.' },
   risingWind: { name: 'Leaf Rising Wind', type: 'tai', cost: 2, pattern: 'close', range: R_CLOSE, dmg: 10, desc: '10. Knocks the target back 1 column.' },
 
   // Gaara
-  sandCoffin: { name: 'Sand Coffin', type: 'nin', nature: 'earth', cost: 3, pattern: 'tile', range: R_ANY, dmg: 6, target: 'enemyTile', sand: true, desc: '6. The target is Bound (can\'t move next turn).' },
-  sandBurial: { name: 'Sand Burial', type: 'nin', nature: 'earth', cost: 5, pattern: 'tile', range: R_ANY, dmg: 10, target: 'enemyTile', sand: true, desc: '28 against a Bound target, otherwise 10.' },
-  sandShuriken: { name: 'Sand Shuriken', type: 'nin', nature: 'earth', cost: 1, pattern: 'row', range: R_ANY, dmg: 7, sand: true, desc: '7.' },
-  sandTsunami: { name: 'Sand Tsunami', type: 'nin', nature: 'earth', cost: 5, pattern: 'area', dmg: 20, charged: true, sand: true, desc: 'Charged. 20 to the whole enemy grid; puts Sand on 3 enemy tiles.' },
+  sandCoffin: { name: 'Sand Coffin', type: 'nin', nature: 'earth', cost: 3, pattern: 'cross', range: R_ANY, dmg: 6, target: 'enemyTile', sand: true, noClash: true, desc: '6 to a chosen tile and the 4 around it. Anyone hit is Bound (can\'t move next turn). Sand never clashes.' },
+  sandBurial: { name: 'Sand Burial', type: 'nin', nature: 'earth', cost: 5, pattern: 'tile', range: R_ANY, dmg: 12, target: 'enemyTile', sand: true, noClash: true, desc: '24 against a Bound target, otherwise 12. Sand never clashes.' },
+  sandShuriken: { name: 'Sand Shuriken', type: 'nin', nature: 'earth', cost: 1, pattern: 'row', range: R_ANY, dmg: 9, sand: true, desc: '9.' },
+  sandTsunami: { name: 'Sand Tsunami', type: 'nin', nature: 'earth', cost: 5, pattern: 'area', dmg: 16, charged: true, sand: true, desc: 'Charged. 16 to the whole enemy grid; puts Sand on 3 enemy tiles.' },
   sandArmor: { name: 'Sand Armor', type: 'util', cost: 2, pattern: 'self', sand: true, desc: '+4 sand.' },
   thirdEye: { name: 'Third Eye', type: 'util', cost: 1, pattern: 'self', desc: 'For 2 turns, see the opponent\'s hidden pieces (clones, traps, mist).' },
 
   // Shikamaru
   layPlan: { name: 'Lay a Plan', type: 'util', cost: 1, pattern: 'place', target: 'enemyTile', desc: 'Hide a shadow on an enemy tile.' },
-  shadowPossession: { name: 'Shadow Possession', type: 'nin', nature: 'yin', cost: 3, pattern: 'row', range: R_MID, dmg: 0, desc: 'Bound, and the target can\'t use Taijutsu next turn.' },
-  neckBind: { name: 'Shadow Neck Bind', type: 'nin', nature: 'yin', cost: 4, pattern: 'tile', range: R_ANY, dmg: 8, target: 'enemyTile', desc: '22 against a Caught or Bound target, otherwise 8.' },
-  shadowSewing: { name: 'Shadow Sewing', type: 'nin', nature: 'yin', cost: 4, pattern: 'row', range: R_ANY, dmg: 12, desc: '12.' },
+  shadowPossession: { name: 'Shadow Possession', type: 'nin', nature: 'yin', cost: 2, pattern: 'row', range: [2, 4], dmg: 0, desc: 'Close or Mid range, your row: Bound (no moving or Body Flicker next turn), and the target can\'t use Taijutsu next turn.' },
+  neckBind: { name: 'Shadow Neck Bind', type: 'nin', nature: 'yin', cost: 3, pattern: 'tile', range: R_ANY, dmg: 12, target: 'enemyTile', desc: '20 against a Caught or Bound target, otherwise 12.' },
+  shadowSewing: { name: 'Shadow Sewing', type: 'nin', nature: 'yin', cost: 3, pattern: 'row', range: R_ANY, dmg: 13, desc: '13.' },
   flashTag: { name: 'Flash Tag', type: 'tool', cost: 1, pattern: 'row', range: R_ANY, dmg: 0, noClash: true, desc: 'Blinds: the target\'s next aimed jutsu lands on a random tile.' },
   thinkingPose: { name: 'Thinking Pose', type: 'util', cost: 0, pattern: 'place', target: 'enemyTile', desc: '+3 chakra, and move your oldest shadow to the chosen tile.' },
 
   // Kakashi
-  lightningBlade: { name: 'Lightning Blade', type: 'nin', nature: 'lightning', cost: 5, pattern: 'dash', dmg: 24, desc: '24.' },
+  lightningBlade: { name: 'Lightning Blade', type: 'nin', nature: 'lightning', cost: 5, pattern: 'dash', dmg: 22, desc: '22. Cuts straight through Ultimate Defense.' },
   waterDragon: { name: 'Water Dragon', type: 'nin', nature: 'water', cost: 4, pattern: 'row', range: R_MIDFAR, dmg: 16, desc: '16. Turns the tile hit into Water (Lightning deals +50% there).' },
-  mudWall: { name: 'Earth Style: Mud Wall', type: 'util', cost: 3, pattern: 'self', desc: 'Blocks every Row and Column Ninjutsu aimed at you this turn.' },
+  mudWall: { name: 'Earth Style: Mud Wall', type: 'util', cost: 4, pattern: 'self', desc: 'Blocks every Row and Column Ninjutsu aimed at you this turn, and halves Dash damage.' },
   ninken: { name: 'Summoning: Ninken', type: 'util', cost: 3, pattern: 'backcol', dmg: 6, desc: '6 to anyone in the enemy Back column; a target hit is Bound.' },
-  hiddenMist: { name: 'Hidden Mist', type: 'util', cost: 2, pattern: 'self', desc: 'For 2 turns, the opponent can\'t see which tile he\'s on.' },
+  hiddenMist: { name: 'Hidden Mist', type: 'util', cost: 3, pattern: 'self', desc: 'Setup: the opponent can\'t see which tile he\'s on during this turn\'s Phase 2.' },
   thousandYears: { name: 'One Thousand Years of Death', type: 'tai', cost: 0, pattern: 'close', range: R_CLOSE, dmg: 5, desc: '5. The target can\'t Guard next turn.' },
 
   // Deidara
   c1Birds: { name: 'C1 Birds', type: 'util', cost: 2, pattern: 'place', target: 'enemyTile', desc: 'Place 3 visible charges: the chosen tile and 2 next to it.' },
   c1Spiders: { name: 'C1 Spiders', type: 'util', cost: 2, pattern: 'place', target: 'enemyTile', desc: 'Place 2 hidden charges: the chosen tile and 1 next to it.' },
-  katsu: { name: 'Katsu!', type: 'nin', nature: 'explosion', cost: 1, pattern: 'charges', dmg: 10, desc: 'Detonate every charge: 10 on a charge, 4 next to one.' },
-  c2Dragon: { name: 'C2 Dragon', type: 'nin', nature: 'explosion', cost: 5, pattern: 'area', dmg: 16, charged: true, desc: 'Charged. 16 to the whole enemy grid; leaves 2 visible charges.' },
+  katsu: { name: 'Katsu!', type: 'nin', nature: 'explosion', cost: 1, pattern: 'charges', dmg: 10, desc: 'Detonate every charge: 9 on a charge, 3 next to one.' },
+  c2Dragon: { name: 'C2 Dragon', type: 'nin', nature: 'explosion', cost: 5, pattern: 'area', dmg: 14, charged: true, desc: 'Charged. 14 to the whole enemy grid; leaves 2 visible charges.' },
   c3: { name: 'C3', type: 'nin', nature: 'explosion', cost: 7, pattern: 'cross', range: R_ANY, dmg: 30, charged: true, target: 'enemyTile', desc: 'Charged. 30; cracks every tile hit.' },
   clayClone: { name: 'Clay Clone', type: 'util', cost: 2, pattern: 'self', desc: 'The next Close or Dash attacker to hit him takes 10.' },
 };
@@ -269,10 +271,21 @@ export function jutsuInfo(id) {
   return JUTSU[id] || UNIVERSAL[id] || TOOLS[id] || null;
 }
 
-export function defaultLoadout(shinobiId) {
-  const s = SHINOBI[shinobiId];
-  const pathIds = Object.keys(s.paths);
-  return { shinobi: shinobiId, path: pathIds[0], jutsu: s.jutsu.slice(0, 4), tool: 'pill' };
+// Two sensible starting loadouts per shinobi (one per Path). Used as builder defaults, by the CPU and by the balance sims.
+export const PRESETS = {
+  naruto: [{ path: 'swarm', jutsu: ['multiClone', 'rasengan', 'uzumakiBarrage', 'cloneSwap'], tool: 'pill' }, { path: 'sage', jutsu: ['multiClone', 'rasengan', 'frogKata', 'rasenshuriken'], tool: 'medkit' }],
+  sasuke: [{ path: 'avenger', jutsu: ['chidori', 'fireball', 'chidoriCurrent', 'kirin'], tool: 'pill' }, { path: 'flame', jutsu: ['chidori', 'fireball', 'amaterasu', 'phoenixFlower'], tool: 'windmill' }],
+  sakura: [{ path: 'medic', jutsu: ['heavenKick', 'cherryImpact', 'mysticPalm', 'groundShatter'], tool: 'pill' }, { path: 'brawler', jutsu: ['heavenKick', 'cherryImpact', 'groundShatter', 'scalpel'], tool: 'medkit' }],
+  lee: [{ path: 'gates', jutsu: ['leafHurricane', 'dynamicEntry', 'primaryLotus', 'hiddenLotus'], tool: 'pill' }, { path: 'drunken', jutsu: ['leafHurricane', 'dynamicEntry', 'primaryLotus', 'risingWind'], tool: 'windmill' }],
+  gaara: [{ path: 'shield', jutsu: ['sandCoffin', 'sandBurial', 'sandShuriken', 'sandTsunami'], tool: 'pill' }, { path: 'coffin', jutsu: ['sandCoffin', 'sandBurial', 'sandShuriken', 'sandArmor'], tool: 'tag' }],
+  shikamaru: [{ path: 'strategist', jutsu: ['layPlan', 'shadowPossession', 'neckBind', 'shadowSewing'], tool: 'pill' }, { path: 'shadow', jutsu: ['shadowPossession', 'neckBind', 'shadowSewing', 'flashTag'], tool: 'tag' }],
+  kakashi: [{ path: 'copy', jutsu: ['lightningBlade', 'waterDragon', 'mudWall', 'ninken'], tool: 'pill' }, { path: 'hound', jutsu: ['lightningBlade', 'waterDragon', 'ninken', 'hiddenMist'], tool: 'medkit' }],
+  deidara: [{ path: 'artist', jutsu: ['c1Birds', 'katsu', 'c2Dragon', 'c3'], tool: 'pill' }, { path: 'saboteur', jutsu: ['c1Spiders', 'c1Birds', 'katsu', 'c2Dragon'], tool: 'tag' }],
+};
+
+export function defaultLoadout(shinobiId, k = 0) {
+  const p = PRESETS[shinobiId][k % 2];
+  return { shinobi: shinobiId, path: p.path, jutsu: [...p.jutsu], tool: p.tool };
 }
 
 export function jutsuPool(shinobiId, path) {

@@ -1,7 +1,7 @@
 // Nindō Shōtotsu — UI. Vanilla JS, one module. Screens: home, builder, opponent pick, battle, Dex, How to Play.
 import {
   createMatch, submitPlan, answerPrompt, nextRound, actionOptions, legalMoves, coverage, dist, band, tileName,
-  positionHidden, objectVisible, scoutInfo, canRead, useRead, isAwake, usesStamina, maxClones, maxShadows, jutsuCost, actionName, speedOf,
+  positionHidden, objectVisible, scoutInfo, canRead, useRead, flickerTiles, isAwake, usesStamina, maxClones, maxShadows, jutsuCost, actionName, speedOf,
 } from './engine/engine.js';
 import { cpuPlan, cpuReact } from './engine/ai.js';
 import { SHINOBI, ROSTER, JUTSU, UNIVERSAL, TOOLS, TYPES, NATURES, PATTERNS, CONST, ROWS, COLS, jutsuInfo, jutsuPool, defaultLoadout } from './engine/data.js';
@@ -101,7 +101,7 @@ function renderBuilder() {
     for (const jid of pool) html += jutsuCard(jid, b.jutsu.includes(jid), 'jutsu');
     html += `</div><h3>4 · Ninja tool <span class="muted">(once per round)</span></h3><div class="opts">`;
     for (const t of Object.values(TOOLS)) html += `<button class="opt ${b.tool === t.id ? 'sel' : ''}" data-act="tool" data-tool="${t.id}"><div class="t">${esc(t.name)}</div><div class="d">${esc(t.desc)}</div></button>`;
-    html += `</div><p class="small muted">Every shinobi also has: Strike, Kunai Throw, Guard, Charge Chakra, Clear the Ground — and ${CONST.subStocks} Substitution stocks each round.</p>`;
+    html += `</div><p class="small muted">Every shinobi also has: Strike, Kunai Throw, Guard, Charge Chakra, Body Flicker, Clear the Ground — and ${CONST.subStocks} Substitution stocks each round.</p>`;
     html += `<div class="stickybar"><button class="ghost" data-act="home">Back</button><div class="spacer"></div><button class="primary" data-act="ready" ${b.jutsu.length === 4 ? '' : 'disabled'}>${b.jutsu.length === 4 ? 'Ready' : `Pick ${4 - b.jutsu.length} more`}</button></div>`;
   } else {
     html += `<div class="stickybar"><button class="ghost" data-act="home">Back</button></div>`;
@@ -138,14 +138,7 @@ function renderOpponentPick() {
   $app.innerHTML = html;
 }
 function randomLoadout(sid) {
-  const s = SHINOBI[sid];
-  const paths = Object.keys(s.paths);
-  const path = paths[Math.floor(Math.random() * paths.length)];
-  let pool = jutsuPool(sid, path).filter(j => j !== 'cloneSwap');
-  if (sid === 'lee' && path === 'drunken') pool = pool.filter(j => j !== 'dropWeights');
-  pool.sort(() => Math.random() - 0.5);
-  const tools = ['pill', 'tag', 'smoke', 'windmill', 'medkit', 'wire'];
-  return { shinobi: sid, path, jutsu: pool.slice(0, 4), tool: tools[Math.floor(Math.random() * tools.length)] };
+  return defaultLoadout(sid, Math.floor(Math.random() * 2));
 }
 
 // ------------------------------------------------------------------ match lifecycle
@@ -165,10 +158,10 @@ function startMatch() {
 async function step() {
   const st = app.match;
   if (!st || app.screen !== 'battle') return;
-  if (app.ui.busy) return;
+  if (app.ui.busy) { app.ui.again = true; return; }
   app.ui.busy = true;
   stopTimer();
-  await playEvents();
+  do { app.ui.again = false; await playEvents(); } while (app.ui.again);
   app.ui.busy = false;
   if (st.stage === 'plan') return beginPlanning();
   if (st.stage === 'prompt') return beginPrompt();
@@ -181,8 +174,10 @@ function humanIds() { return app.mode === 'cpu' ? [0] : [0, 1]; }
 function beginPlanning() {
   const st = app.match;
   // CPU plans first (so a Hound-scented human can never be "read" unfairly, and the CPU never sees human input)
+  const before = st.seq;
   for (const p of st.players) if (p.cpu && !st.plans[p.id]) submitPlan(st, p.id, cpuPlan(st, p.id));
-  if (st.stage !== 'plan') return step();
+  // if that completed a phase, play it out before anyone plans the next one
+  if (st.seq !== before || st.stage !== 'plan') return step();
   let next = st.players.filter(p => !p.cpu && !st.plans[p.id]).map(p => p.id);
   // a player scented by Kakashi's hounds plans first, so Kakashi can see the action type
   const waitsToRead = id => st.phase === 'action' && st.players[id].shinobi === 'sasuke' && st.players[id].sig.tomoe >= 2;
@@ -201,12 +196,14 @@ function beginPlanning() {
 
 function lockIn() {
   const st = app.match, pid = app.ui.planner;
-  if (pid === null || st.stage !== 'plan') return;
+  if (pid === null || st.stage !== 'plan' || app.ui.busy || st.plans[pid]) return;
   stopTimer();
   const pl = app.ui.plan;
+  const before = st.seq;
   submitPlan(st, pid, { move: pl.move, action: pl.action ? { id: pl.action, target: pl.target } : null, openGate: pl.openGate });
   app.ui.planner = null; app.ui.plan = null;
-  if (st.stage === 'plan') return beginPlanning();
+  // only skip playback if nothing resolved yet (the other local player still has to plan)
+  if (st.seq === before && st.stage === 'plan') return beginPlanning();
   step();
 }
 
@@ -295,7 +292,7 @@ async function playEvents() {
 function viewFromSnap(st, snap) {
   if (!snap) return st;
   return {
-    ...st, objects: snap.objects, terrain: snap.terrain, charged: snap.charged,
+    ...st, objects: snap.objects, logs: snap.logs || [], terrain: snap.terrain, charged: snap.charged,
     players: st.players.map((p, i) => {
       const s = snap.players[i];
       return { ...p, pos: s.pos, hp: s.hp, chakra: s.chakra, subs: s.subs, gauge: s.gauge, awakenLeft: s.awakenLeft, awakenUsed: s.awakenUsed, copies: s.copies,
@@ -413,26 +410,27 @@ function arena(st, viewer, leftId, rightId, planning) {
   const plan = planning ? app.ui.plan : null;
   const setupPhase = st.phase === 'setup';
   const legal = planning && setupPhase ? legalMoves(st, viewer, { openGate: plan.openGate }) : [];
-  let cover = [], aimable = false, selfCover = [];
+  let cover = [], aimable = false, selfCover = [], ownAim = [];
   if (planning && plan.action) {
     const j = jutsuInfo(plan.action.replace('copy:', ''));
     const near = t => [t, { r: t.r - 1, c: t.c }, { r: t.r + 1, c: t.c }, { r: t.r, c: t.c - 1 }, { r: t.r, c: t.c + 1 }].filter(x => x.r >= 0 && x.r < 3 && x.c >= 0 && x.c < 3);
     if (j?.pattern === 'dash') selfCover = [{ r: plan.move.r, c: 2 }];
     else if (j?.pattern === 'sweep') selfCover = near(plan.move);
     else if (j && ['self', 'place'].includes(j.pattern)) selfCover = [plan.move];
+    else if (j?.pattern === 'flicker') { ownAim = flickerTiles(st, me); selfCover = plan.target ? [plan.target] : []; }
     if (j && j.pattern && !['self', 'place', 'reaction'].includes(j.pattern)) {
       const pos = j.pattern === 'dash' ? { r: plan.move.r, c: 2 } : plan.move;
       const fakeMe = { ...me, pos };
       cover = coverage(st, { p: fakeMe, j, target: plan.target }, st.players[1 - viewer]);
     }
-    aimable = !!j?.target;
+    aimable = !!j?.target && j.target !== 'ownTile';
   }
   const hdr = side => (side === leftId ? [0, 1, 2] : [2, 1, 0]).map(c => `<div class="colhdr">${COLS[c]}</div>`).join('');
   let html = `<div class="arena-wrap"><div class="arena">${hdr(leftId)}<div></div>${hdr(rightId)}`;
   for (let r = 0; r < 3; r++) {
-    for (const c of [0, 1, 2]) html += tile(st, leftId, { r, c }, viewer, leftId, { legal, cover, aimable, plan, planning, selfCover });
+    for (const c of [0, 1, 2]) html += tile(st, leftId, { r, c }, viewer, leftId, { legal, cover, aimable, plan, planning, selfCover, ownAim });
     if (r === 0) html += `<div class="river"></div>`;
-    for (const c of [2, 1, 0]) html += tile(st, rightId, { r, c }, viewer, leftId, { legal, cover, aimable, plan, planning, selfCover });
+    for (const c of [2, 1, 0]) html += tile(st, rightId, { r, c }, viewer, leftId, { legal, cover, aimable, plan, planning, selfCover, ownAim });
   }
   html += `</div>`;
   if (viewer !== null && !positionHidden(st, 1 - viewer, viewer)) {
@@ -453,6 +451,7 @@ function tile(st, side, t, viewer, leftId, o) {
     if (side === planner && o.legal.some(x => same(x, t))) { cls.push('legal'); attrs += ` data-act="move"`; }
     if (side === planner && same(o.plan.move, t) && st.phase === 'setup') cls.push('dest');
     if (side === planner && o.selfCover.some(x => same(x, t))) cls.push('cover-self');
+    if (side === planner && o.ownAim.some(x => same(x, t))) { cls.push('legal'); attrs += ` data-act="aim"`; }
     if (side !== planner) {
       if (o.cover.some(x => same(x, t))) cls.push('cover');
       if (o.aimable) { cls.push('aimable'); attrs += ` data-act="aim"`; }
@@ -470,6 +469,7 @@ function tile(st, side, t, viewer, leftId, o) {
     const label = ob.kind === 'shadow' ? '影' : ob.kind === 'clay' ? 'C1' : 'Tag';
     inner += `<span class="obj ${ob.kind} ${ob.hidden ? 'hid' : ''}">${label}</span>`;
   }
+  if ((st.logs || []).some(l => l.side === side && same(l, t))) inner += `<img class="sublog" src="img/logSubstitute.png" alt="Substitution log">`;
   const p = st.players[side];
   const hidden = positionHidden(st, side, viewer ?? (1 - side));
   const aw = isAwake(p);
@@ -501,7 +501,8 @@ function planPanel(st, pid) {
   }
   if (plan.action) {
     const j = jutsuInfo(plan.action.replace('copy:', ''));
-    if (j?.target) html += `<div class="hint" style="margin:4px 0"><b>Aim:</b> tap a red enemy tile${plan.target ? ` — aiming at ${tileName(plan.target)}` : ''}.</div>`;
+    if (j?.target === 'ownTile') html += `<div class="hint" style="margin:4px 0"><b>Body Flicker:</b> tap a blue tile next to you${plan.target ? ` — flashing to ${tileName(plan.target)}` : ''}.</div>`;
+    else if (j?.target) html += `<div class="hint" style="margin:4px 0"><b>Aim:</b> tap a red enemy tile${plan.target ? ` — aiming at ${tileName(plan.target)}` : ''}.</div>`;
   }
   const opts = actionOptions(st, pid, { openGate: plan.openGate });
   const groups = [['jutsu', 'Jutsu'], ['signature', 'Signature'], ['copy', 'Copied (Copy Wheel)'], ['awaken', 'Awakening'], ['basic', 'Basic'], ['tool', 'Ninja tool']];
@@ -604,7 +605,9 @@ function renderHelp() {
     <li>Whenever damage is about to land, the defender may spend a <b>Substitution stock</b> (${CONST.subStocks} per round) to cancel it and reappear anywhere on their grid.</li></ol></div>
   <div class="card" style="margin-top:10px"><h2>3 · The triangle</h2>
     <div class="tri">${typeChip('tai')} beats ${typeChip('gen')} beats ${typeChip('nin')} beats ${typeChip('tai')}</div>
-    <p>If both attacks would hit each other, they <b>clash</b>: the triangle winner lands and the loser is cancelled. Same type: higher Power wins (Ninjutsu checks the nature wheel first: Fire › Wind › Lightning › Earth › Water › Fire).</p></div>
+    <p>If both attacks would hit each other, they <b>clash</b>: the triangle winner lands and the loser is cancelled. Same type: higher Power wins (Ninjutsu checks the nature wheel first: Fire › Wind › Lightning › Earth › Water › Fire). Hand seals take time: if a Taijutsu user is <b>faster</b> than the Ninjutsu user, or their blow has more Power, the two simply trade.</p></div>
+  <div class="card" style="margin-top:10px"><h2>Dodging in Phase 2</h2>
+    <p><b>Body Flicker</b> (1 chakra) flashes you to an adjacent tile before any Phase 2 attack lands. It beats aimed attacks, but it's your whole action — and you can't Flicker while Bound.</p></div>
   <div class="card" style="margin-top:10px"><h2>Clearing traps</h2>
     <p><b>Clear the Ground</b> (1 chakra, every 3 turns) destroys enemy shadows, tags and clay — and wipes terrain — on your tile and the 4 around it.</p></div>
   <div class="card" style="margin-top:10px"><h2>4 · Charged jutsu</h2>
@@ -651,7 +654,8 @@ document.addEventListener('click', e => {
       const pl = app.ui.plan;
       pl.action = el.dataset.id;
       const j = jutsuInfo(pl.action.replace('copy:', ''));
-      if (j?.target && !pl.target && st) { const foe = st.players[1 - app.ui.planner]; pl.target = positionHidden(st, foe.id, app.ui.planner) ? { r: 1, c: 1 } : { ...foe.pos }; }
+      if (j?.target === 'ownTile') pl.target = flickerTiles(st, st.players[app.ui.planner])[0] || null;
+      else if (j?.target && !pl.target && st) { const foe = st.players[1 - app.ui.planner]; pl.target = positionHidden(st, foe.id, app.ui.planner) ? { r: 1, c: 1 } : { ...foe.pos }; }
       renderBattle(app.ui.planner); break;
     }
     case 'lock': lockIn(); break;

@@ -40,6 +40,7 @@ function snapshot(state) {
       copies: [...p.copies],
     })),
     objects: state.objects.map(o => ({ ...o })),
+    logs: (state.logs || []).map(l => ({ ...l })),
     terrain: state.terrain.map(g => g.map(row => row.map(c => (c ? { ...c } : null)))),
     charged: state.charged.map(c => ({ ...c })),
   };
@@ -89,7 +90,7 @@ function resetPlayer(p, carry = {}) {
   p.maxHp = s.hp; p.hp = s.hp;
   p.maxChakra = s.chakra; p.chakra = s.chakra; p.regen = s.regen ?? CONST.baseChakraRegen;
   p.pos = { r: 1, c: 1 };
-  p.subs = CONST.subStocks;
+  p.subs = CONST.subStocks + (p.shinobi === 'shikamaru' ? 1 : 0);
   p.gauge = carry.gauge || 0; p.awakenLeft = 0; p.awakenUsed = false;
   p.toolUsed = false;
   p.sweepReady = 0;
@@ -145,6 +146,10 @@ function speedOrder(state) {
   return rand(state) < 0.5 ? [0, 1] : [1, 0];
 }
 
+export function flickerTiles(state, p) {
+  return neighbors(p.pos).filter(t => !isCracked(state, p.id, t) && !p.sig.clones.some(c => same(c, t)));
+}
+
 export function moveRange(p) {
   let r = 1 + (p.sig.moveBonus || 0);
   if (p.shinobi === 'lee' && p.sig.gates >= 3) r += 1;
@@ -176,7 +181,6 @@ export function jutsuCost(state, p, id) {
     if (isAwake(p) && (jid === 'multiClone')) cost = 0;
     if (isAwake(p) && jid === 'rasenshuriken') cost = 4;
   }
-  if (p.shinobi === 'sasuke' && p.path === 'avenger' && j.nature === 'lightning') cost = Math.max(0, cost - 1);
   if (p.shinobi === 'sakura' && p.path === 'medic' && jid === 'mysticPalm') cost = 2;
   if (p.shinobi === 'kakashi' && p.path === 'hound' && jid === 'lightningBlade') cost = 4;
   if (p.shinobi === 'gaara' && isAwake(p) && j.sand) cost = Math.max(0, cost - 2);
@@ -202,7 +206,7 @@ export function actionOptions(state, pid, extraOpts = {}) {
     const j = jutsuInfo(copied ? id.slice(5) : id);
     const cost = jutsuCost(state, p, id);
     const o = { id, name: (copied ? 'Copied: ' : '') + j.name, type: j.type, cost, pattern: j.pattern, desc: j.desc, target: j.target || null, charged: !!j.charged, group: extra.group || 'jutsu', disabled: null };
-    if (p.st.stunNow) o.disabled = 'Stunned by Genjutsu';
+    if (p.st.stunNow && (extraOpts.phase || state.phase) === 'action') o.disabled = 'Stunned by Genjutsu';
     else if (cost > p.chakra) o.disabled = `Needs ${cost} ${usesStamina(p) ? 'stamina' : 'chakra'}`;
     else o.disabled = actionBlock(state, p, copied ? id.slice(5) : id, { ...extra, ...extraOpts });
     out.push(o);
@@ -240,6 +244,7 @@ function actionBlock(state, p, id, extra) {
     case 'sharinganGenjutsu': if (p.sig.tomoe < 3) return 'Needs 3 Tomoe'; break;
     case 'dropWeights': if (p.sig.weightsDropped) return 'Already dropped'; break;
     case 'mysticPalm': if ((p.sig.palms || 0) >= (p.path === 'medic' ? 3 : 2)) return 'Used up this round'; break;
+    case 'flicker': if (p.st.boundNow) return 'Bound: can\'t move'; break;
     case 'sweep': if (state.turn < (p.sweepReady || 0)) return `Ready in ${p.sweepReady - state.turn} turn${p.sweepReady - state.turn > 1 ? 's' : ''}`; break;
     case 'katsu': if (!state.objects.some(o => o.kind === 'clay' && o.owner === p.id)) return 'No clay placed'; break;
     case 'thinkingPose': break;
@@ -301,11 +306,14 @@ export function submitPlan(state, pid, plan) {
     const o = actionOptions(state, pid, { openGate: clean.openGate }).find(x => x.id === plan.action.id);
     if (o && !o.disabled) {
       clean.action = { id: o.id, target: o.target ? validTile(plan.action.target) : null };
-      if (o.target && !clean.action.target) clean.action.target = { r: 1, c: 1 };
+      if (o.target === 'ownTile') {
+        const ok = flickerTiles(state, p);
+        if (!clean.action.target || !ok.some(t => same(t, clean.action.target))) clean.action.target = ok[0] || { ...p.pos };
+      } else if (o.target && !clean.action.target) clean.action.target = { r: 1, c: 1 };
     }
   }
   if (state.phase === 'action' && !clean.action) clean.action = { id: 'guard', target: null };
-  if (p.st.stunNow) clean.action = { id: 'stunned', target: null };
+  if (p.st.stunNow && state.phase === 'action') clean.action = { id: 'stunned', target: null };
   else if (state.phase === 'action' && p.st.caught) clean.action = { id: 'none', target: null };
   state.plans[pid] = clean;
   if (state.plans[0] && state.plans[1]) beginResolution(state);
@@ -365,6 +373,7 @@ const HANDLERS = {
       const from = { ...p.pos };
       if (isCracked(state, p.id, pl.move) && !same(pl.move, from)) continue;
       p.pos = { ...pl.move };
+      p.turnFlags.moved = true;
       // Naruto stepping onto a clone swaps with it
       const ci = p.sig.clones.findIndex(c => same(c, p.pos));
       if (ci >= 0) { p.sig.clones[ci].r = from.r; p.sig.clones[ci].c = from.c; }
@@ -375,7 +384,7 @@ const HANDLERS = {
   traps(state) {
     const steps = [];
     for (const d of state.order.map(i => state.players[i])) {
-      const here = state.objects.filter(o => o.side === d.id && o.armed && same(o, d.pos));
+      const here = d.turnFlags.moved ? state.objects.filter(o => o.side === d.id && o.armed && same(o, d.pos)) : [];
       for (const o of here) {
         if (o.kind === 'shadow') {
           d.st.caught = true;
@@ -454,6 +463,15 @@ const HANDLERS = {
       if (a.jid === 'clayClone') p.st.clayClone = true;
       if (a.jid === 'genRelease') p.st.genImmune = true;
     }
+    // Body Flicker happens before anything else in Phase 2.
+    for (const a of acts) {
+      if (a.skip || a.jid !== 'flicker') continue;
+      const p = state.players[a.pid];
+      const to = !p.st.boundNow && a.target && flickerTiles(state, p).some(t => same(t, a.target)) ? a.target : null;
+      if (p.st.boundNow) ev(state, { t: 'status', p: p.id, text: `${p.name} is Bound and can't Body Flicker!` });
+      if (to) { const from = { ...p.pos }; p.pos = { ...to }; ev(state, { t: 'move', p: p.id, from, to: { ...to }, text: `${p.name} Body Flickers to ${tileName(to)}!` }); }
+      a.skip = 'done';
+    }
     // Clash check uses where everyone will be after any dash.
     const attacks = acts.filter(a => !a.skip && a.id !== 'awaken' && !jutsuInfo(a.jid).charged && isAttack(jutsuInfo(a.jid)));
     if (attacks.length === 2) {
@@ -479,7 +497,7 @@ const HANDLERS = {
     const a = step.a;
     const p = state.players[a.pid], d = opp(state, p);
     const say = (t, text, extra = {}) => ev(state, { t, p: p.id, text, ...extra });
-    if (a.skip === 'none') return;
+    if (a.skip === 'none' || a.skip === 'done') return;
     if (a.skip === 'stunned') return say('status', `${p.name} is trapped in Genjutsu and can't act!`);
     if (a.skip === 'caught') return say('status', `${p.name} is held by the shadow — no action this turn.`);
     const j = a.id === 'awaken' ? null : jutsuInfo(a.jid);
@@ -574,12 +592,12 @@ function doUtility(state, a) {
       say(`${p.name} thinks it through (+3 chakra).`); break;
     }
     case 'mudWall': p.st.mudWallNow = true; say(`${p.name} raises a Mud Wall.`); break;
-    case 'hiddenMist': p.st.hiddenTurns = 3; say(`Mist rolls in — ${p.name} vanishes from sight.`); break;
+    case 'hiddenMist': p.st.hiddenTurns = 1; say(`Mist rolls in — ${p.name} vanishes from sight.`); break;
     case 'c1Birds': placeClay(state, p, a.target, 3, p.path === 'saboteur'); say(`${p.name} sends out C1 birds.`); break;
     case 'c1Spiders': placeClay(state, p, a.target, 2, true); say(`${p.name} scatters C1 spiders…`); break;
     case 'clayClone': p.st.clayClone = true; say(`${p.name} leaves a Clay Clone.`); break;
     case 'tag': state.objects.push({ kind: 'tag', owner: p.id, side: d.id, r: a.target.r, c: a.target.c, hidden: true, armed: false }); say(`${p.name} hides an Explosive Tag.`); break;
-    case 'smoke': p.st.hiddenTurns = 2; say(`${p.name} vanishes in a Smoke Bomb!`); break;
+    case 'smoke': p.st.hiddenTurns = 1; say(`${p.name} vanishes in a Smoke Bomb!`); break;
     case 'pill': p.chakra = Math.min(p.maxChakra, p.chakra + 5); say(`${p.name} eats a Soldier Pill (+5).`); break;
     case 'medkit': heal(state, p, 12, 'Medical Kit'); cleanse(p); break;
   }
@@ -717,7 +735,7 @@ function rangeOk(a, d) {
 }
 
 function flightBlocks(a, d) {
-  return d.shinobi === 'deidara' && d.pos.c === 0 && ['close', 'dash', 'closecross'].includes(a.j.pattern);
+  return d.shinobi === 'deidara' && d.pos.c === 0 && a.j.type === 'tai' && a.jid !== 'dynamicEntry' && ['close', 'dash', 'closecross'].includes(a.j.pattern);
 }
 
 function wouldHit(state, a, d) {
@@ -744,9 +762,11 @@ function resolveClash(state, attacks) {
   const power = x => baseDamage(state, x.p, x.j, x.jid, opp(state, x.p), { peek: true });
   if (tA !== tB) {
     winner = order[tA] === tB ? A : B;
-    // Lee Gate 5+: his Taijutsu beats Ninjutsu if its Power is higher
     const loser = winner === A ? B : A;
-    if (loser.p.shinobi === 'lee' && loser.p.sig.gates >= 5 && loser.j.type === 'tai' && winner.j.type === 'nin' && power(loser) > power(winner)) winner = loser;
+    // Hand seals take time: a faster shinobi's Taijutsu isn't stopped by a slower one's Ninjutsu — they trade
+    if (loser.j.type === 'tai' && winner.j.type === 'nin' && (speedOf(loser.p) > speedOf(winner.p) || power(loser) > power(winner))) { winner = null; both = true; }
+    // Lee Gate 5+: his Taijutsu beats Ninjutsu if its Power is higher
+    else if (loser.p.shinobi === 'lee' && loser.p.sig.gates >= 5 && loser.j.type === 'tai' && winner.j.type === 'nin' && power(loser) > power(winner)) winner = loser;
   } else if (tA === 'tai') {
     const pa = power(A), pb = power(B);
     winner = pa > pb ? A : pb > pa ? B : null; if (!winner) both = true;
@@ -758,12 +778,12 @@ function resolveClash(state, attacks) {
     const ca = A.j.cost || 0, cb = B.j.cost || 0;
     winner = ca > cb ? A : cb > ca ? B : null; if (!winner) cancelBoth = true;
   }
-  // Sasuke spends 1 Tomoe to win a same-type clash he isn't winning
-  if (tA === tB) {
+  // Sasuke spends 2 Tomoe to win a clash he isn't winning
+  {
     for (const x of [A, B]) {
-      if (x.p.shinobi === 'sasuke' && winner !== x && x.p.sig.tomoe >= 1) {
-        x.p.sig.tomoe -= 1; winner = x; both = false; cancelBoth = false;
-        out.push({ t: 'status', p: x.p.id, text: `${x.p.name}'s Sharingan sees through it (−1 Tomoe)!` });
+      if (x.p.shinobi === 'sasuke' && winner !== x && x.p.sig.tomoe >= 2) {
+        x.p.sig.tomoe -= 2; winner = x; both = false; cancelBoth = false;
+        out.push({ t: 'status', p: x.p.id, text: `${x.p.name}'s Sharingan sees through it (−2 Tomoe)!` });
         break;
       }
     }
@@ -784,10 +804,10 @@ function resolveClash(state, attacks) {
 
 // ------------------------------------------------------------------ damage
 function katsuDamage(state, p, d) {
-  const per = p.path === 'saboteur' ? 12 : 10;
+  const per = p.path === 'saboteur' ? 11 : 9;
   let n = 0;
   for (const o of state.objects) if (o.kind === 'clay' && o.owner === p.id) {
-    if (same(o, d.pos)) n += per; else if (manhattan(o, d.pos) === 1) n += 4;
+    if (same(o, d.pos)) n += per; else if (manhattan(o, d.pos) === 1) n += 3;
   }
   return n;
 }
@@ -801,10 +821,11 @@ function baseDamage(state, p, j, jid, d, opts = {}) {
     if (p.shinobi === 'lee' && p.path === 'gates') dmg += 2 * p.sig.gates;
     if (p.shinobi === 'sakura' && p.path === 'brawler') dmg += 2 * countTerrain(state, d.id, 'cracked');
   }
+  if (jid === 'chidori' && p.shinobi === 'sasuke' && p.path === 'avenger') dmg += 4;
   if (jid === 'rasengan' && clones > 0) dmg += p.path === 'swarm' ? 3 : 6;
   if (j.type === 'nin' && p.sig.sage > 0) dmg += 8;
-  if (jid === 'sandBurial') { if (d.st.boundNow || (p.path === 'coffin' && terrainAt(state, d.id, d.pos)?.type === 'sand')) dmg = 28; }
-  if (jid === 'neckBind') { if (d.st.caught || d.st.boundNow) dmg = 22; if (p.path === 'shadow') dmg += 6; }
+  if (jid === 'sandBurial') { if (d.st.boundNow || (p.path === 'coffin' && terrainAt(state, d.id, d.pos)?.type === 'sand')) dmg = 24; }
+  if (jid === 'neckBind') { if (d.st.caught || d.st.boundNow) dmg = 20; if (p.path === 'shadow') dmg += 6; }
   if (jid === 'katsu') dmg = katsuDamage(state, p, d);
   return dmg;
 }
@@ -822,6 +843,7 @@ export function calcDamage(state, p, d, j, a) {
     if (jid === 'phoenixFlower') dmg = dmg * (10 / 12); else dmg *= 0.5;
   }
   if (d.st.chargingNow) dmg *= 1.25;
+  if (d.st.mudWallNow && j.pattern === 'dash') dmg *= 0.5;
   if (state.turn >= CONST.pressureTurn) dmg *= 1.5;
   if (d.shinobi === 'lee' && j.type === 'gen') dmg *= 0.75;
   if (d.shinobi === 'sasuke' && isAwake(d)) dmg *= 0.5;
@@ -835,12 +857,30 @@ function attackStep(state, step) {
   const cov = coverage(state, a, d);
   // clones in the pattern pop (range permitting)
   if (j.pattern !== 'charges' && rangeOk(a, d)) popClonesIn(state, d, cov);
+  // Lightning defuses clay: enemy charges on tiles a Lightning jutsu covers are destroyed
+  if (natureOf(j).includes('lightning') && j.nature !== 'explosion') {
+    const before = state.objects.length;
+    state.objects = state.objects.filter(o => !(o.kind === 'clay' && o.owner === d.id && o.side === p.id && cov.some(t => same(t, o))));
+    void before;
+  }
   if (j.pattern === 'charges') popClonesIn(state, d, cov);
   // Kakashi's Copy Wheel
   if (d.shinobi === 'kakashi' && (j.type === 'nin' || j.type === 'gen') && !j.noCopy && !['katsu', 'rasenshuriken', 'sharinganGenjutsu'].includes(a.jid) && !a.id.startsWith('copy:')) {
     if (cov.some(t => t.r === d.pos.r)) copyJutsu(state, d, a.jid);
   }
-  const hits = wouldHit(state, a, d);
+  let hits = wouldHit(state, a, d);
+  // Sasuke's Sharingan sees Taijutsu coming: 25% to slip a Close or Dash Taijutsu while he has a Tomoe
+  if (hits && d.shinobi === 'sasuke' && d.sig.tomoe > 0 && j.type === 'tai' && ['dash', 'close', 'closecross'].includes(j.pattern) && rand(state) < 0.3) {
+    ev(state, { t: 'miss', p: p.id, text: `${d.name}'s Sharingan reads ${p.name}'s ${j.name} — dodged!` });
+    return;
+  }
+  // Naruto's Shadow Clones: a single-target attack may strike a clone instead (25% per clone, max 75%)
+  if (hits && d.shinobi === 'naruto' && d.sig.clones.length && j.type === 'nin' && !j.sand && ['dash', 'close', 'tile'].includes(j.pattern) && rand(state) < Math.min(0.66, 0.33 * d.sig.clones.length)) {
+    d.sig.clones.pop();
+    ev(state, { t: 'pop', p: d.id, text: `Poof! ${p.name}'s ${j.name} hits a Shadow Clone instead!` });
+    hits = false;
+    a.decoyed = true;
+  }
   // consume resources tied to the attack
   if (a.jid === 'rasengan' && p.sig.clones.length) p.sig.clones.pop();
   if (a.jid === 'cloneAmbush') {
@@ -856,6 +896,7 @@ function attackStep(state, step) {
   if (a.jid === 'cherryImpact' && p.pos.c === 2) for (const t of cov) setTerrain(state, d.id, t, 'cracked', 3);
 
   if (!hits) {
+    if (a.decoyed) { if (a.jid === 'katsu') state.objects = state.objects.filter(o => !(o.kind === 'clay' && o.owner === p.id)); return; }
     if (a.jid === 'katsu') state.objects = state.objects.filter(o => !(o.kind === 'clay' && o.owner === p.id));
     ev(state, { t: 'miss', p: p.id, tiles: cov, text: `${p.name}'s ${j.name} misses!` });
     if (d.shinobi === 'shikamaru' && d.path === 'strategist' && j.type !== 'util') freeShadow(state, d);
@@ -905,7 +946,9 @@ function applyEffects(state, p, d, effects, a) {
         if (t.c >= 0 && !isCracked(state, d.id, t)) { const from = { ...d.pos }; d.pos = t; ev(state, { t: 'move', p: d.id, from, to: { ...t }, text: `${d.name} is knocked back!` }); }
         break;
       }
-      case 'bound': d.st.boundNext = true; ev(state, { t: 'status', p: d.id, text: `${d.name} is Bound — no moving next turn!` }); break;
+      case 'bound':
+        if (d.st.boundNow) { ev(state, { t: 'status', p: d.id, text: `${d.name} slips free — can't be Bound two turns running.` }); break; }
+        d.st.boundNext = true; ev(state, { t: 'status', p: d.id, text: `${d.name} is Bound — no moving next turn!` }); break;
       case 'noTai': d.st.noTaiNext = true; break;
       case 'blind': d.st.blind = true; ev(state, { t: 'status', p: d.id, text: `${d.name} is blinded by the flash!` }); break;
       case 'water': setTerrain(state, d.id, d.pos, 'water', 3); break;
@@ -975,7 +1018,8 @@ function hitStepRun(state, step) {
       if (!isAwake(d)) d.chakra -= 1;
       ev(state, { t: 'sub', p: d.id, from, to: { ...d.pos }, kind: 'clone', text: `Poof! It was a clone — ${d.name} swaps out of ${inst.label}!` });
     } else {
-      if (ok.id === 'kamui') d.turnFlags.kamuiUsed = true; else d.subs -= 1;
+      d.turnFlags.subbed = true;
+      if (ok.id === 'kamui') d.turnFlags.kamuiUsed = true; else { d.subs -= 1; (state.logs ||= []).push({ side: d.id, r: from.r, c: from.c }); }
       const open = ALL_TILES.filter(t => !same(t, d.pos) && !isCracked(state, d.id, t) && !d.sig.clones.some(c => same(c, t)));
       const want = validTile(step.answer.tile);
       const to = want && open.some(t => same(t, want)) ? want : pick(state, open.length ? open : [d.pos]);
@@ -987,12 +1031,13 @@ function hitStepRun(state, step) {
   }
   // apply the hit
   let amount = inst.amount;
-  if (d.shinobi === 'gaara' && !inst.unavoidable) {
+  if (d.shinobi === 'gaara' && !inst.unavoidable && inst.jutsu !== 'lightningBlade' && terrainAt(state, d.id, d.pos)?.type !== 'water') {
     const cost = isAwake(d) ? 0 : d.path === 'shield' ? 2 : 3;
     if (d.sig.sand >= cost && amount > 0) { d.sig.sand -= cost; amount = Math.round(amount / 2); ev(state, { t: 'status', p: d.id, text: `Ultimate Defense! Sand absorbs half.` }); }
   }
   d.hp = Math.max(0, d.hp - amount);
   d.turnFlags.dmgTaken += amount;
+  if (d.shinobi === 'sasuke' && amount > 0 && !isAwake(d) && d.sig.tomoe > 0) d.sig.tomoe -= 1;
   d.gauge = Math.min(CONST.gaugeMax, d.gauge + Math.round(amount * 0.7));
   if (a.id !== d.id) a.gauge = Math.min(CONST.gaugeMax, a.gauge + Math.round(amount * 0.9));
   ev(state, { t: 'hit', p: a.id, target: d.id, amount, tiles: inst.tiles, jutsu: inst.jutsu, text: `${inst.label} hits ${d.name} for ${amount}!` });
@@ -1002,7 +1047,7 @@ function hitStepRun(state, step) {
   if (inst.kind === 'tai') {
     const ch = state.charged.find(c => c.owner === d.id && c.declaredTurn === state.turn);
     if (ch) { state.charged = state.charged.filter(c => c !== ch); ev(state, { t: 'fizzle', p: d.id, text: `${d.name}'s ${JUTSU[ch.jutsu].name} is interrupted!` }); }
-    if (d.st.currentNow) steps.push(hitStep(d.id, a.id, { amount: 8, label: 'Chidori Current', kind: 'nin', nature: 'lightning', counter: true }));
+    if (d.st.currentNow) steps.push(hitStep(d.id, a.id, { amount: 12, label: 'Chidori Current', kind: 'nin', nature: 'lightning', counter: true }));
   }
   if (inst.close && d.st.clayClone) { d.st.clayClone = false; steps.push(hitStep(d.id, a.id, { amount: 10, label: 'Clay Clone', kind: 'nin', counter: true })); }
   state.queue.unshift(...steps);
@@ -1032,11 +1077,11 @@ HANDLERS.endB = function (state) {
     // signatures
     if (p.shinobi === 'sasuke') {
       if (isAwake(p)) p.sig.tomoe = 3;
-      else if (!p.turnFlags.dmgTaken) p.sig.tomoe = Math.min(3, p.sig.tomoe + 1);
+      else if (!p.turnFlags.dmgTaken && !p.turnFlags.subbed) p.sig.tomoe = Math.min(3, p.sig.tomoe + 1);
     }
     if (p.shinobi === 'sakura' && p.chakra >= 5 && !isAwake(p)) p.sig.seal = Math.min(5, p.sig.seal + 1);
     if (p.shinobi === 'sakura' && isAwake(p) && p.st.healPerTurn) heal(state, p, p.st.healPerTurn, 'Strength of a Hundred');
-    if (p.shinobi === 'gaara') p.sig.sand = Math.min(10, p.sig.sand + 1);
+    if (p.shinobi === 'gaara') p.sig.sand = Math.min(10, p.sig.sand + 2);
     if (p.shinobi === 'naruto') {
       for (const c of p.sig.clones) c.age = (c.age || 0) + 1;
       if (p.path === 'sage') {
@@ -1075,6 +1120,7 @@ HANDLERS.endB = function (state) {
     if (cell && cell.turns < 90) { cell.turns--; if (cell.turns <= 0) state.terrain[side][t.r][t.c] = null; }
   }
   for (const o of state.objects) o.armed = true;
+  state.logs = [];
 };
 
 function checkKO(state) {
@@ -1111,7 +1157,7 @@ export function nextRound(state, swap) {
     const leftover = p.shinobi === 'deidara' && p.path === 'artist' ? state.objects.filter(o => o.kind === 'clay' && o.owner === p.id).length * 6 : 0;
     resetPlayer(p, { gauge: Math.min(CONST.gaugeMax, leftover) });
   }
-  state.objects = []; state.terrain = [blankTerrain(), blankTerrain()]; state.charged = [];
+  state.objects = []; state.logs = []; state.terrain = [blankTerrain(), blankTerrain()]; state.charged = [];
   state.plans = [null, null]; state.queue = []; state.prompt = null; state.roundResult = null;
   state.stage = 'plan'; state.phase = 'setup'; state.reads = [null, null];
   ev(state, { t: 'round', text: `Round ${state.round} — Begin!` });

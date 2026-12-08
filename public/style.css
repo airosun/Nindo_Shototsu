@@ -131,6 +131,8 @@ label.tog { display: inline-flex; gap: 8px; align-items: center; cursor: pointer
 .obj.clay { right: 3px; bottom: 3px; background: #e9d9b0; color: #4a3010; }
 .obj.tag { left: 3px; top: 3px; background: #f1e2bf; color: #8a1a10; }
 .obj.hid { opacity: .55; border: 1px dashed currentColor; }
+.sublog { position: absolute; height: 78%; z-index: 1; opacity: .95; filter: drop-shadow(0 2px 3px #000a); animation: logdrop .35s ease-out; }
+@keyframes logdrop { from { transform: translateY(-10px) scale(.8); opacity: 0; } to { transform: none; opacity: .95; } }
 .tok { width: 82%; height: 82%; border-radius: 50%; object-fit: cover; border: 3px solid var(--p0); background: #0b0806; position: relative; z-index: 2; transition: transform .3s; }
 .tok.p1 { border-color: var(--p1); }
 .tok.clone { opacity: .55; }

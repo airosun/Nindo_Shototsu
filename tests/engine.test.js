@@ -64,11 +64,11 @@ test('Substitution cancels the hit and spends a stock', () => {
 });
 
 test('Ninjutsu beats Taijutsu in a clash', () => {
-  const st = mk('naruto', 'lee', { b: { path: 'drunken' } });
+  const st = mk('kakashi', 'sakura');
   turn(st, [{ r: 1, c: 2 }, null, null, 'guard'], [{ r: 1, c: 2 }, null, null, 'guard']);
   st.players[1].pos = { r: 1, c: 2 }; st.players[0].pos = { r: 1, c: 2 };
   setup(st, 0, { r: 1, c: 2 }); setup(st, 1, { r: 1, c: 2 });
-  act(st, 0, 'rasengan'); act(st, 1, 'leafHurricane');
+  act(st, 0, 'lightningBlade'); act(st, 1, 'scalpel');
   assert.ok(st.events.some(e => e.t === 'clash' && e.winner === 0));
 });
 

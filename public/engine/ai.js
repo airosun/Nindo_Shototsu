@@ -1,6 +1,6 @@
 // Nindō Shōtotsu — CPU opponent. Heuristic: score every (move, action) pair against where the
 // opponent is likely to stand, avoid lit Charged zones, then pick from the best few with some noise.
-import { actionOptions, legalMoves, opp, dist, positionHidden, calcDamage } from './engine.js';
+import { actionOptions, legalMoves, opp, dist, positionHidden, calcDamage, flickerTiles } from './engine.js';
 import { jutsuInfo, JUTSU } from './data.js';
 
 const same = (a, b) => a.r === b.r && a.c === b.c;
@@ -59,7 +59,7 @@ function cpuAction(state, pid) {
   const options = actionOptions(state, pid).filter(o => !o.disabled);
   const best = [];
   for (const o of options) {
-    const targets = o.target ? targetCandidates(foeTiles) : [null];
+    const targets = o.target === 'ownTile' ? [safestTile(state, me, foe)] : o.target ? targetCandidates(foeTiles) : [null];
     for (const tgt of targets) best.push({ score: scoreAction(state, me, foe, me.pos, o, tgt, foeTiles, seed) + rnd(seed) * 4, action: { id: o.id, target: tgt } });
   }
   // a big hit is coming? Guard is worth more
@@ -69,6 +69,13 @@ function cpuAction(state, pid) {
   const top = best.slice(0, 3);
   const choice = top[Math.floor(rnd(seed) * top.length * 0.7)] || top[0];
   return { action: choice ? choice.action : { id: 'guard' } };
+}
+
+function safestTile(state, me, foe) {
+  const tiles = flickerTiles(state, me);
+  if (!tiles.length) return { ...me.pos };
+  const score = t => (t.r !== foe.pos.r ? 2 : 0) + (state.objects.some(o => o.side === me.id && o.owner !== me.id && !o.hidden && o.r === t.r && o.c === t.c) ? -5 : 0) + Math.random();
+  return [...tiles].sort((a, b) => score(b) - score(a))[0];
 }
 
 function isUtil(j) { return j.type === 'util' && j.pattern !== 'backcol' || (j.type === 'tool' && (j.pattern === 'self' || j.pattern === 'place')); }
@@ -110,6 +117,18 @@ function scoreAction(state, me, foe, mv, o, tgt, foeTiles, seed) {
       case 'dropWeights': s = 10; break;
       case 'genRelease': s = me.st.burn || me.st.scalpel ? 10 : 0; break;
       case 'thinkingPose': s = me.chakra <= 4 ? 12 : 3; break;
+      case 'flicker': {
+        // worth it when the foe can land a big aimed hit on our current tile
+        let threat = 0;
+        for (const fo of actionOptions(state, foe.id, { phase: 'action' })) {
+          if (fo.disabled || !fo.target || fo.target === 'ownTile') continue;
+          const fj = jutsuInfo(fo.id.replace('copy:', ''));
+          if (fj.charged) continue;
+          threat = Math.max(threat, fj.id === 'sandBurial' && me.st.boundNow ? 28 : fj.id === 'neckBind' && (me.st.caught || me.st.boundNow) ? 22 : fj.dmg || 0);
+        }
+        s = threat * 0.55;
+        break;
+      }
       case 'sweep': {
         const near = t => Math.abs(t.r - mv.r) + Math.abs(t.c - mv.c) <= 1;
         const traps = state.objects.filter(x => x.side === me.id && x.owner !== me.id && !x.hidden && near(x)).length;

@@ -7,6 +7,10 @@
 
 import { CONST, SHINOBI, JUTSU, UNIVERSAL, TOOLS, BEATS, NATURES, jutsuInfo, ROWS, COLS } from './data.js';
 
+// Phase 1 (setup) actions: traps, terrain, clones, concealment and self-prep. Everything else is a Phase 2 action.
+export const SETUP_IDS = new Set(['layPlan', 'thinkingPose', 'c1Birds', 'c1Spiders', 'tag', 'sweep', 'multiClone', 'hiddenMist', 'smoke',
+  'sandArmor', 'thirdEye', 'dropWeights', 'pill', 'medkit', 'mysticPalm', 'genRelease', 'awaken']);
+
 // ------------------------------------------------------------------ helpers
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const same = (a, b) => a && b && a.r === b.r && a.c === b.c;
@@ -58,7 +62,7 @@ export function createMatch({ players, seed }) {
   const state = {
     v: 1, rng: (seed ?? Math.floor(Math.random() * 2 ** 31)) >>> 0,
     round: 1, turn: 1, wins: [0, 0], suddenDeath: false,
-    stage: 'plan', players: [], objects: [], terrain: [blankTerrain(), blankTerrain()], charged: [],
+    stage: 'plan', phase: 'setup', reads: [null, null], players: [], objects: [], terrain: [blankTerrain(), blankTerrain()], charged: [],
     plans: [null, null], queue: [], prompt: null, events: [], seq: 0, roundResult: null, winner: null,
   };
   players.forEach((cfg, i) => state.players.push(makePlayer(cfg, i)));
@@ -212,7 +216,11 @@ export function actionOptions(state, pid, extraOpts = {}) {
   if (!p.toolUsed) add(p.tool, { group: 'tool' });
   if (p.shinobi === 'sasuke') add('sharinganGenjutsu', { group: 'signature' });
   if (canAwaken(p)) out.push({ id: 'awaken', name: `Awaken: ${s.awakening.name}`, type: 'util', cost: 0, pattern: 'self', desc: s.awakening.text, group: 'awaken', disabled: p.st.stunNow ? 'Stunned by Genjutsu' : null });
-  return out;
+  const phase = extraOpts.phase || state.phase;
+  const inSetup = o => SETUP_IDS.has(o.id.replace('copy:', ''));
+  const list = out.filter(o => (phase === 'setup' ? inSetup(o) : !inSetup(o)));
+  if (phase === 'action' && p.st.caught) for (const o of list) o.disabled = 'Caught in a shadow';
+  return list;
 }
 
 function actionBlock(state, p, id, extra) {
@@ -241,7 +249,20 @@ function actionBlock(state, p, id, extra) {
   return null;
 }
 
-export function canRead(p) { return p.shinobi === 'sasuke' && p.sig.tomoe >= 2 && !p.st.stunNow; }
+/** Sasuke's Sharingan Read (Phase 2): spend 2 Tomoe to see the type of the opponent's locked Phase 2 action. */
+export function canRead(state, pid) {
+  const p = state.players[pid];
+  return state.stage === 'plan' && state.phase === 'action' && p.shinobi === 'sasuke' && p.sig.tomoe >= 2 && !state.reads[pid] && !!state.plans[1 - pid];
+}
+export function useRead(state, pid) {
+  if (!canRead(state, pid)) return null;
+  const p = state.players[pid];
+  p.sig.tomoe -= 2;
+  const plan = state.plans[1 - pid];
+  const j = plan.action && plan.action.id !== 'stunned' && plan.action.id !== 'none' ? jutsuInfo(plan.action.id.replace('copy:', '')) : null;
+  state.reads[pid] = { type: j ? j.type : 'none', name: j ? null : 'no action' };
+  return state.reads[pid];
+}
 
 /** What `viewer` is allowed to see of `owner`'s position. */
 export function positionHidden(state, owner, viewer) {
@@ -258,32 +279,34 @@ export function objectVisible(state, obj, viewer) {
 /** Hound Path scent: Kakashi sees the type of the scented opponent's locked action. */
 export function scoutInfo(state, viewer) {
   const me = state.players[viewer], o = opp(state, me);
-  if (o.st.scentBy !== viewer) return null;
+  if (state.reads?.[viewer]) return { ...state.reads[viewer], via: 'Sharingan' };
+  if (o.st.scentBy !== viewer || state.phase !== 'action') return null;
   const plan = state.plans[o.id];
-  if (!plan) return { waiting: true };
-  if (plan.read) return { type: 'read' };
-  const j = plan.action && jutsuInfo(plan.action.id.replace('copy:', ''));
-  return { type: j ? j.type : 'util' };
+  if (!plan) return { waiting: true, via: 'Ninken scent' };
+  const j = plan.action && !['stunned', 'none'].includes(plan.action.id) && jutsuInfo(plan.action.id.replace('copy:', ''));
+  return { type: j ? j.type : 'none', via: 'Ninken scent' };
 }
 
 // ------------------------------------------------------------------ planning
 export function submitPlan(state, pid, plan) {
   if (state.stage !== 'plan') throw new Error('Not planning');
   const p = state.players[pid];
-  const clean = { move: { ...p.pos }, action: { id: 'guard', target: null }, openGate: false, read: false };
-  const moves = legalMoves(state, pid, { openGate: plan.openGate });
-  if (plan.move && moves.some(t => same(t, plan.move))) clean.move = { r: plan.move.r, c: plan.move.c };
-  clean.openGate = !!plan.openGate && p.shinobi === 'lee' && p.path === 'gates' && p.sig.gates < 6;
-  if (plan.read && canRead(p)) { clean.read = true; clean.action = null; }
-  else if (plan.action) {
-    const opts = actionOptions(state, pid, { openGate: clean.openGate });
-    const o = opts.find(x => x.id === plan.action.id);
+  const clean = { move: { ...p.pos }, action: null, openGate: false };
+  if (state.phase === 'setup') {
+    clean.openGate = !!plan.openGate && p.shinobi === 'lee' && p.path === 'gates' && p.sig.gates < 6;
+    const moves = legalMoves(state, pid, { openGate: clean.openGate });
+    if (plan.move && moves.some(t => same(t, plan.move))) clean.move = { r: plan.move.r, c: plan.move.c };
+  }
+  if (plan.action) {
+    const o = actionOptions(state, pid, { openGate: clean.openGate }).find(x => x.id === plan.action.id);
     if (o && !o.disabled) {
       clean.action = { id: o.id, target: o.target ? validTile(plan.action.target) : null };
       if (o.target && !clean.action.target) clean.action.target = { r: 1, c: 1 };
     }
   }
+  if (state.phase === 'action' && !clean.action) clean.action = { id: 'guard', target: null };
   if (p.st.stunNow) clean.action = { id: 'stunned', target: null };
+  else if (state.phase === 'action' && p.st.caught) clean.action = { id: 'none', target: null };
   state.plans[pid] = clean;
   if (state.plans[0] && state.plans[1]) beginResolution(state);
   return clean;
@@ -293,26 +316,20 @@ const validTile = t => (t && inGrid(t) ? { r: t.r, c: t.c } : null);
 // ------------------------------------------------------------------ resolution machine
 function beginResolution(state) {
   state.stage = 'resolve';
-  state.players.forEach(p => { p.turnFlags = { dmgTaken: 0, usedLightning: false, missedBy: false }; });
-  const names = state.plans.map((pl, i) => {
-    const p = state.players[i];
-    if (pl.read) return 'Sharingan Read';
-    if (!pl.action) return '—';
-    return actionName(pl.action.id);
-  });
   state.order = speedOrder(state);
-  ev(state, { t: 'reveal', text: `Turn ${state.turn} — both plans are locked in.`, actions: names, order: [...state.order] });
-  // free per-turn choices
-  state.players.forEach(p => {
-    const pl = state.plans[p.id];
-    if (pl.openGate) {
-      p.sig.gates = Math.min(6, p.sig.gates + 1);
-      ev(state, { t: 'status', p: p.id, text: `${p.name} opens Gate ${p.sig.gates}!` });
-    }
-    if (pl.read) { p.sig.tomoe -= 2; ev(state, { t: 'status', p: p.id, text: `${p.name}'s Sharingan reads the field (−2 Tomoe).` }); }
-  });
-  if (state.turn === CONST.pressureTurn) ev(state, { t: 'info', text: 'Final Clash! From now on all damage is +50%.' });
-  state.queue = [{ op: 'moves' }, { op: 'traps' }, { op: 'charged' }, { op: 'ko' }, { op: 'read' }, { op: 'act' }, { op: 'ko' }, { op: 'end' }, { op: 'ko' }, { op: 'nextTurn' }];
+  const names = state.plans.map(pl => (pl.action ? actionName(pl.action.id) : 'no setup'));
+  if (state.phase === 'setup') {
+    state.players.forEach(p => { p.turnFlags = { dmgTaken: 0, usedLightning: false, missedBy: false }; });
+    ev(state, { t: 'reveal', text: `Turn ${state.turn} · Phase 1 — moves and setups are locked in.`, actions: names, order: [...state.order] });
+    if (state.turn === CONST.pressureTurn) ev(state, { t: 'info', text: 'Final Clash! From now on all damage is +50%.' });
+    state.players.forEach(p => {
+      if (state.plans[p.id].openGate) { p.sig.gates = Math.min(6, p.sig.gates + 1); ev(state, { t: 'status', p: p.id, text: `${p.name} opens Gate ${p.sig.gates}!` }); }
+    });
+    state.queue = [{ op: 'moves' }, { op: 'traps' }, { op: 'charged' }, { op: 'ko' }, { op: 'act' }, { op: 'ko' }, { op: 'toAction' }];
+  } else {
+    ev(state, { t: 'reveal', text: `Turn ${state.turn} · Phase 2 — actions are locked in.`, actions: names, order: [...state.order] });
+    state.queue = [{ op: 'act' }, { op: 'ko' }, { op: 'end' }, { op: 'ko' }, { op: 'nextTurn' }];
+  }
   run(state);
 }
 
@@ -397,30 +414,14 @@ const HANDLERS = {
 
   ko(state) { checkKO(state); },
 
-  read(state, step) {
-    const p = state.players.find(x => state.plans[x.id].read && !state.plans[x.id].action);
-    if (!p) return;
-    if (!step.answered) {
-      state.prompt = { kind: 'read', player: p.id, text: 'Sharingan Read: you see where everyone moved. Choose your Action.' };
-      state.stage = 'prompt';
-      return 'wait';
-    }
-    const opts = actionOptions(state, p.id);
-    const want = step.answer.action;
-    const o = want && opts.find(x => x.id === want.id && !x.disabled);
-    state.plans[p.id].action = o ? { id: o.id, target: o.target ? (validTile(want.target) || { ...opp(state, p).pos }) : null } : { id: 'guard', target: null };
-    ev(state, { t: 'status', p: p.id, text: `${p.name} reacts with ${actionName(state.plans[p.id].action.id)}.` });
-    // more than one reader is impossible (only Sasuke), but loop safely
-    state.queue.unshift({ op: 'read' });
-  },
-
   act(state) {
-    ev(state, { t: 'phase', text: 'Action phase' });
+    const setup = state.phase === 'setup';
+    if (!setup || state.plans.some(pl => pl.action)) ev(state, { t: 'phase', text: setup ? 'Setup' : 'Action phase' });
     const acts = [];
     for (const p of state.order.map(i => state.players[i])) {
       const pl = state.plans[p.id];
       const base = { pid: p.id, id: pl.action?.id || null, jid: null, target: null, skip: null };
-      if (!pl.action) { acts.push({ ...base, skip: 'none' }); continue; }
+      if (!pl.action || pl.action.id === 'none') { acts.push({ ...base, skip: p.st.caught && !setup ? 'caught' : 'none' }); continue; }
       if (pl.action.id === 'stunned') { acts.push({ ...base, skip: 'stunned' }); continue; }
       if (p.st.caught) { acts.push({ ...base, skip: 'caught' }); continue; }
       const id = pl.action.id;
@@ -488,7 +489,7 @@ const HANDLERS = {
     if (j.charged) return declareCharged(state, { p, id: a.id, jid: a.jid, j, target: a.target });
     if (isUtility(j)) return doUtility(state, { p, id: a.id, jid: a.jid, j, target: a.target });
     // attacks
-    say('announce', `${p.name} uses ${name}!`);
+    say('announce', `${p.name} uses ${name}${/[!?]$/.test(name) ? '' : '!'}`);
     if (a.blinded) say('status', `${p.name} is blinded — the jutsu goes astray!`);
     const live = { p, id: a.id, jid: a.jid, j, target: a.target };
     if (a.clashEvents) {
@@ -510,9 +511,18 @@ const HANDLERS = {
 
   end(state) { endOfTurn(state); },
 
+  toAction(state) {
+    if (state.stage === 'roundOver' || state.stage === 'matchOver') return;
+    state.phase = 'action';
+    state.plans = [null, null];
+    state.stage = 'plan';
+  },
+
   nextTurn(state) {
     if (state.stage === 'roundOver' || state.stage === 'matchOver') return;
     state.turn++;
+    state.phase = 'setup';
+    state.reads = [null, null];
     state.plans = [null, null];
     state.stage = 'plan';
   },
@@ -587,6 +597,7 @@ function awaken(state, p) {
 }
 
 function heal(state, p, n, label) {
+  if (n <= 0) return;
   const before = p.hp; p.hp = Math.min(p.maxHp, p.hp + n);
   ev(state, { t: 'heal', p: p.id, amount: p.hp - before, text: `${label}: ${p.name} heals ${p.hp - before}.` });
 }
@@ -836,7 +847,6 @@ function attackStep(state, step) {
     const i = p.sig.clones.findIndex(c => c.r === d.pos.r);
     p.sig.clones.splice(i >= 0 ? i : 0, 1);
   }
-  if (a.jid === 'katsu') state.objects = state.objects.filter(o => !(o.kind === 'clay' && o.owner === p.id));
   if (a.jid === 'hiddenLotus') selfDamage(state, p, 10, 'Hidden Lotus strain');
   if (a.jid === 'primaryLotus') p.st.boundNext = true;
   if (j.type === 'nin' && p.sig.sage > 0) p.sig.sage = 0;
@@ -846,6 +856,7 @@ function attackStep(state, step) {
   if (a.jid === 'cherryImpact' && p.pos.c === 2) for (const t of cov) setTerrain(state, d.id, t, 'cracked', 3);
 
   if (!hits) {
+    if (a.jid === 'katsu') state.objects = state.objects.filter(o => !(o.kind === 'clay' && o.owner === p.id));
     ev(state, { t: 'miss', p: p.id, tiles: cov, text: `${p.name}'s ${j.name} misses!` });
     if (d.shinobi === 'shikamaru' && d.path === 'strategist' && j.type !== 'util') freeShadow(state, d);
     return;
@@ -853,6 +864,7 @@ function attackStep(state, step) {
   // zero-damage status attacks are not damage: no Substitution
   const effects = hitEffects(state, a, d);
   const amount = calcDamage(state, p, d, j, a);
+  if (a.jid === 'katsu') state.objects = state.objects.filter(o => !(o.kind === 'clay' && o.owner === p.id));
   if (amount <= 0) {
     ev(state, { t: 'hit', p: p.id, target: d.id, amount: 0, tiles: cov, text: `${j.name} catches ${d.name}!` });
     applyEffects(state, p, d, effects, a);
@@ -1101,7 +1113,7 @@ export function nextRound(state, swap) {
   }
   state.objects = []; state.terrain = [blankTerrain(), blankTerrain()]; state.charged = [];
   state.plans = [null, null]; state.queue = []; state.prompt = null; state.roundResult = null;
-  state.stage = 'plan';
+  state.stage = 'plan'; state.phase = 'setup'; state.reads = [null, null];
   ev(state, { t: 'round', text: `Round ${state.round} — Begin!` });
 }
 

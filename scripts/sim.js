@@ -1,6 +1,6 @@
 // CPU vs CPU simulations: checks the engine never stalls and prints win rates per shinobi.
 import { createMatch, submitPlan, answerPrompt, nextRound } from '../public/engine/engine.js';
-import { cpuPlan, cpuRead, cpuReact } from '../public/engine/ai.js';
+import { cpuPlan, cpuReact } from '../public/engine/ai.js';
 import { ROSTER, SHINOBI, jutsuPool } from '../public/engine/data.js';
 
 export function playMatch(a, b, seed) {
@@ -8,8 +8,8 @@ export function playMatch(a, b, seed) {
   const st = createMatch({ players: [pick(a, seed), pick(b, seed + 1)], seed });
   let guard = 0, turns = 0;
   while (st.stage !== 'matchOver' && guard++ < 3000) {
-    if (st.stage === 'plan') { turns++; for (const p of [0, 1]) if (!st.plans[p]) submitPlan(st, p, cpuPlan(st, p)); }
-    else if (st.stage === 'prompt') { const pr = st.prompt; answerPrompt(st, pr.player, pr.kind === 'read' ? cpuRead(st, pr.player) : cpuReact(st, pr.player)); }
+    if (st.stage === 'plan') { if (st.phase === 'setup' && !st.plans[0] && !st.plans[1]) turns++; for (const p of [0, 1]) if (!st.plans[p]) submitPlan(st, p, cpuPlan(st, p)); }
+    else if (st.stage === 'prompt') { const pr = st.prompt; answerPrompt(st, pr.player, cpuReact(st, pr.player)); }
     else if (st.stage === 'roundOver') nextRound(st);
     else throw new Error('stuck in stage ' + st.stage);
     if (st.turn > 250) { const err = new Error('round too long ' + a + ' vs ' + b); err.state = st; throw err; }

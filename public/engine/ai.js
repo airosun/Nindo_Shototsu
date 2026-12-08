@@ -1,6 +1,6 @@
 // Nindō Shōtotsu — CPU opponent. Heuristic: score every (move, action) pair against where the
 // opponent is likely to stand, avoid lit Charged zones, then pick from the best few with some noise.
-import { actionOptions, legalMoves, opp, dist, positionHidden, canRead, reactionOptions, calcDamage } from './engine.js';
+import { actionOptions, legalMoves, opp, dist, positionHidden, calcDamage } from './engine.js';
 import { jutsuInfo, JUTSU } from './data.js';
 
 const same = (a, b) => a.r === b.r && a.c === b.c;
@@ -8,43 +8,67 @@ const same = (a, b) => a.r === b.r && a.c === b.c;
 function rnd(seedObj) { seedObj.s = (seedObj.s * 1103515245 + 12345) >>> 0; return seedObj.s / 4294967296; }
 
 export function cpuPlan(state, pid) {
+  return state.phase === 'setup' ? cpuSetup(state, pid) : cpuAction(state, pid);
+}
+
+/** Phase 1: pick a tile (in reach of our best attacks, out of lit Charged zones and visible traps) and maybe a setup. */
+function cpuSetup(state, pid) {
   const me = state.players[pid], foe = opp(state, me);
   const seed = { s: (state.seq * 7919 + pid * 104729 + state.turn) >>> 0 };
   const hidden = positionHidden(state, foe.id, me.id);
-  // where might the foe stand after moving? weight: stay 0.4, neighbours share the rest
   const foeTiles = predictTiles(state, foe, hidden);
   const threats = state.charged.filter(c => c.owner === foe.id);
-  const moves = legalMoves(state, pid);
-
-  if (canRead(me) && rnd(seed) < 0.35) {
-    return { move: bestSafeMove(state, me, foe, moves, threats, foeTiles, seed), read: true };
-  }
   const openGate = me.shinobi === 'lee' && me.path === 'gates' && me.sig.gates < 6 && (me.sig.gates < 3 || me.hp > 50) && rnd(seed) < 0.75;
-  const options = actionOptions(state, pid, { openGate }).filter(o => !o.disabled);
-
-  const attacks = options.filter(o => o.id !== 'awaken' && !isUtil(jutsuInfo(o.id.replace('copy:', ''))));
-  let best = [];
+  const moves = legalMoves(state, pid, { openGate });
+  const attacks = actionOptions(state, pid, { phase: 'action' }).filter(o => !o.disabled && o.id !== 'awaken' && !isUtil(jutsuInfo(o.id.replace('copy:', ''))));
+  const setups = actionOptions(state, pid, { phase: 'setup', openGate }).filter(o => !o.disabled);
+  const knownTraps = state.objects.filter(o => o.side === me.id && o.owner !== me.id && !o.hidden);
+  let best = null, bs = -1e9;
   for (const mv of moves) {
-    const danger = threats.some(t => t.zone.some(z => same(z, mv))) ? 30 : 0;
-    // positioning: how good is this tile for attacking next turn if the foe stays put?
+    let score = rnd(seed) * 5;
+    if (threats.some(t => t.zone.some(z => same(z, mv)))) score -= 30;
+    if (knownTraps.some(t => same(t, mv))) score -= 15;
     let reach = 0;
     for (const o of attacks) {
       const j = jutsuInfo(o.id.replace('copy:', ''));
-      if (j.charged) continue;
-      if (roughHit(state, { ...me, pos: mv }, foe, j, foe.pos)) reach = Math.max(reach, j.dmg || 6);
+      let exp = 0;
+      for (const { t, w } of foeTiles) if (roughHit(state, { ...me, pos: mv }, { ...foe, pos: t }, j, t)) exp += w * (j.dmg || 6);
+      reach = Math.max(reach, exp);
     }
-    for (const o of options) {
-      const targets = o.target ? targetCandidates(foeTiles) : [null];
-      for (const tgt of targets) {
-        const score = scoreAction(state, me, foe, mv, o, tgt, foeTiles, seed) - danger + reach * 0.35 + rnd(seed) * 4;
-        best.push({ score, plan: { move: mv, action: { id: o.id, target: tgt }, openGate } });
-      }
+    score += reach * 0.6;
+    if (score > bs) { bs = score; best = mv; }
+  }
+  // setup: best-scoring option if it's worth an action slot
+  let setup = null, ss = 7;
+  for (const o of setups) {
+    const targets = o.target ? targetCandidates(foeTiles) : [null];
+    for (const tgt of targets) {
+      const sc = o.id === 'awaken' ? 40 : scoreAction(state, me, foe, best, o, tgt, foeTiles, seed) + rnd(seed) * 3;
+      if (sc > ss) { ss = sc; setup = { id: o.id, target: tgt }; }
     }
   }
+  return { move: best || me.pos, action: setup, openGate };
+}
+
+/** Phase 2: positions are known — pick the best attack, Charged jutsu or defensive option. */
+function cpuAction(state, pid) {
+  const me = state.players[pid], foe = opp(state, me);
+  const seed = { s: (state.seq * 6007 + pid * 7919 + state.turn) >>> 0 };
+  const hidden = positionHidden(state, foe.id, me.id);
+  const foeTiles = hidden ? predictTiles(state, foe, true) : [{ t: { ...foe.pos }, w: 1 }];
+  const options = actionOptions(state, pid).filter(o => !o.disabled);
+  const best = [];
+  for (const o of options) {
+    const targets = o.target ? targetCandidates(foeTiles) : [null];
+    for (const tgt of targets) best.push({ score: scoreAction(state, me, foe, me.pos, o, tgt, foeTiles, seed) + rnd(seed) * 4, action: { id: o.id, target: tgt } });
+  }
+  // a big hit is coming? Guard is worth more
+  const g = best.find(b => b.action.id === 'guard');
+  if (g && foe.chakra >= 4 && me.hp < 35) g.score += 4;
   best.sort((a, b) => b.score - a.score);
   const top = best.slice(0, 3);
   const choice = top[Math.floor(rnd(seed) * top.length * 0.7)] || top[0];
-  return choice ? choice.plan : { move: me.pos, action: { id: 'guard' } };
+  return { action: choice ? choice.action : { id: 'guard' } };
 }
 
 function isUtil(j) { return j.type === 'util' && j.pattern !== 'backcol' || (j.type === 'tool' && (j.pattern === 'self' || j.pattern === 'place')); }
@@ -70,8 +94,8 @@ function scoreAction(state, me, foe, mv, o, tgt, foeTiles, seed) {
   let s = 0;
   if (j.type === 'util' || (j.type === 'tool' && (j.pattern === 'self' || j.pattern === 'place'))) {
     switch (o.id) {
-      case 'guard': s = 4 + (me.hp < 40 ? 4 : 0); break;
-      case 'charge': s = me.chakra <= 3 ? 14 : 2; break;
+      case 'guard': s = 1.5 + (me.hp < 35 ? 3 : 0); break;
+      case 'charge': s = me.chakra <= 2 ? 11 : me.chakra <= 4 ? 5 : 0; break;
       case 'multiClone': s = 18 - me.sig.clones.length * 4; break;
       case 'mysticPalm': case 'medkit': s = me.hp < me.maxHp - 20 ? 18 : 0; break;
       case 'sandArmor': s = me.sig.sand < 4 ? 12 : 3; break;
@@ -131,23 +155,6 @@ function roughHit(state, a, d, j, tgt) {
     case 'charges': return state.objects.some(o => o.kind === 'clay' && o.owner === a.id && Math.abs(o.r - d.pos.r) + Math.abs(o.c - d.pos.c) <= 1);
     default: return false;
   }
-}
-
-function bestSafeMove(state, me, foe, moves, threats, foeTiles, seed) {
-  const safe = moves.filter(m => !threats.some(t => t.zone.some(z => same(z, m))));
-  const pool = safe.length ? safe : moves;
-  return pool[Math.floor(rnd(seed) * pool.length)];
-}
-
-export function cpuRead(state, pid) {
-  const me = state.players[pid], foe = opp(state, me);
-  const opts = actionOptions(state, pid).filter(o => !o.disabled);
-  let best = null, bs = -1e9;
-  for (const o of opts) {
-    const s = scoreAction(state, me, foe, me.pos, o, foe.pos, [{ t: foe.pos, w: 1 }], { s: 1 });
-    if (s > bs) { bs = s; best = o; }
-  }
-  return { action: best ? { id: best.id, target: best.target ? { ...foe.pos } : null } : { id: 'guard' } };
 }
 
 export function cpuReact(state, pid) {

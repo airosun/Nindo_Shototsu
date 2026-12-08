@@ -1,9 +1,9 @@
 // Nindō Shōtotsu — UI. Vanilla JS, one module. Screens: home, builder, opponent pick, battle, Dex, How to Play.
 import {
   createMatch, submitPlan, answerPrompt, nextRound, actionOptions, legalMoves, coverage, dist, band, tileName,
-  positionHidden, objectVisible, scoutInfo, canRead, isAwake, usesStamina, maxClones, maxShadows, jutsuCost, actionName, speedOf,
+  positionHidden, objectVisible, scoutInfo, canRead, useRead, isAwake, usesStamina, maxClones, maxShadows, jutsuCost, actionName, speedOf,
 } from './engine/engine.js';
-import { cpuPlan, cpuRead, cpuReact } from './engine/ai.js';
+import { cpuPlan, cpuReact } from './engine/ai.js';
 import { SHINOBI, ROSTER, JUTSU, UNIVERSAL, TOOLS, TYPES, NATURES, PATTERNS, CONST, ROWS, COLS, jutsuInfo, jutsuPool, defaultLoadout } from './engine/data.js';
 
 const $app = document.getElementById('app');
@@ -185,15 +185,17 @@ function beginPlanning() {
   if (st.stage !== 'plan') return step();
   let next = st.players.filter(p => !p.cpu && !st.plans[p.id]).map(p => p.id);
   // a player scented by Kakashi's hounds plans first, so Kakashi can see the action type
-  next.sort((a, b) => (st.players[b].st.scentBy !== null) - (st.players[a].st.scentBy !== null));
+  const waitsToRead = id => st.phase === 'action' && st.players[id].shinobi === 'sasuke' && st.players[id].sig.tomoe >= 2;
+  const scouted = id => st.players[id].st.scentBy !== null || waitsToRead(1 - id);
+  next.sort((a, b) => scouted(b) - scouted(a));
   const pid = next[0];
   if (pid === undefined) return;
-  app.ui.plan = { move: { ...st.players[pid].pos }, action: null, target: null, openGate: false, read: false };
+  app.ui.plan = { move: { ...st.players[pid].pos }, action: null, target: null, openGate: false };
   app.ui.planner = pid;
-  app.ui.mode = 'plan';
+  const phaseName = st.phase === 'setup' ? 'Phase 1: move & set up' : 'Phase 2: attack';
   if (app.mode === 'local') {
     renderBattle(null);
-    showPass(`${app.tags[pid]} (${st.players[pid].name}) — plan your turn`, 'Pass the device. Only the planner should look!', () => renderBattle(pid));
+    showPass(`${app.tags[pid]} (${st.players[pid].name}) — ${phaseName}`, 'Pass the device. Only the planner should look!', () => renderBattle(pid));
   } else renderBattle(pid);
 }
 
@@ -202,7 +204,7 @@ function lockIn() {
   if (pid === null || st.stage !== 'plan') return;
   stopTimer();
   const pl = app.ui.plan;
-  submitPlan(st, pid, { move: pl.move, action: pl.read ? null : (pl.action ? { id: pl.action, target: pl.target } : { id: 'guard' }), openGate: pl.openGate, read: pl.read });
+  submitPlan(st, pid, { move: pl.move, action: pl.action ? { id: pl.action, target: pl.target } : null, openGate: pl.openGate });
   app.ui.planner = null; app.ui.plan = null;
   if (st.stage === 'plan') return beginPlanning();
   step();
@@ -212,16 +214,9 @@ function beginPrompt() {
   const st = app.match, pr = st.prompt, p = st.players[pr.player];
   if (p.cpu) {
     setTimeout(() => {
-      answerPrompt(st, pr.player, pr.kind === 'read' ? cpuRead(st, pr.player) : cpuReact(st, pr.player));
+      answerPrompt(st, pr.player, cpuReact(st, pr.player));
       step();
     }, app.fast ? 150 : 450);
-    return;
-  }
-  if (pr.kind === 'read') {
-    app.ui.planner = pr.player; app.ui.mode = 'read';
-    app.ui.plan = { move: { ...p.pos }, action: null, target: null, openGate: false, read: false };
-    const go = () => renderBattle(pr.player);
-    if (app.mode === 'local') showPass(`${p.name} — Sharingan Read`, 'You see where everyone moved. Pass the device to Sasuke\'s player.', go); else go();
     return;
   }
   // reaction
@@ -229,15 +224,6 @@ function beginPrompt() {
   const go = () => { renderBattle(app.mode === 'local' ? pr.player : 0); showReaction(); };
   if (app.mode === 'local') showPass(`${app.tags[p.id]} (${p.name}) — incoming!`, 'Reaction window. Pass the device to the defender.', go); else go();
 }
-function lockRead() {
-  const st = app.match, pid = app.ui.planner;
-  stopTimer();
-  const pl = app.ui.plan;
-  app.ui.planner = null; app.ui.mode = 'plan';
-  answerPrompt(st, pid, { action: pl.action ? { id: pl.action, target: pl.target } : { id: 'guard' } });
-  step();
-}
-
 function showReaction() {
   const st = app.match, pr = st.prompt, me = st.players[pr.player];
   const att = st.players[pr.from];
@@ -354,7 +340,7 @@ function renderBattle(viewer, playback = false, view = null) {
   const st = view || app.match;
   CUR = st;
   const leftId = viewer ?? 0, rightId = 1 - leftId;
-  const planning = !playback && app.ui.planner !== null && app.ui.planner === viewer && (st.stage === 'plan' || (st.stage === 'prompt' && app.ui.mode === 'read'));
+  const planning = !playback && app.ui.planner !== null && app.ui.planner === viewer && st.stage === 'plan';
   const info = `Round ${st.round} · Turn ${st.turn}${st.turn >= CONST.pressureTurn ? ' · <b style="color:var(--bad)">Final Clash</b>' : ''}`;
   let html = topbar(info) + `<div class="battle">`;
   html += bar(st.players[rightId], viewer);
@@ -425,7 +411,8 @@ function statusTags(p, viewer) {
 function arena(st, viewer, leftId, rightId, planning) {
   const me = planning ? st.players[viewer] : null;
   const plan = planning ? app.ui.plan : null;
-  const legal = planning && app.ui.mode === 'plan' && !plan.read ? legalMoves(st, viewer, { openGate: plan.openGate }) : [];
+  const setupPhase = st.phase === 'setup';
+  const legal = planning && setupPhase ? legalMoves(st, viewer, { openGate: plan.openGate }) : [];
   let cover = [], aimable = false, selfCover = [];
   if (planning && plan.action) {
     const j = jutsuInfo(plan.action.replace('copy:', ''));
@@ -449,9 +436,10 @@ function arena(st, viewer, leftId, rightId, planning) {
   }
   html += `</div>`;
   if (viewer !== null && !positionHidden(st, 1 - viewer, viewer)) {
-    const myPos = planning && app.ui.mode === 'plan' ? plan.move : st.players[viewer].pos;
+    const moving = planning && setupPhase;
+    const myPos = moving ? plan.move : st.players[viewer].pos;
     const d = dist(myPos, st.players[1 - viewer].pos);
-    html += `<div class="rangebadge">${planning && app.ui.mode === 'plan' ? 'After your move' : 'Now'}: distance <b>${d}</b> · <b>${band(d)}</b> range${planning ? ' (if they stay put)' : ''}</div>`;
+    html += `<div class="rangebadge">${moving ? 'After your move' : 'Now'}: distance <b>${d}</b> · <b>${band(d)}</b> range${moving ? ' (if they stay put)' : ''}</div>`;
   }
   html += `</div>`;
   return html;
@@ -463,7 +451,7 @@ function tile(st, side, t, viewer, leftId, o) {
   const planner = o.planning ? viewer : null;
   if (o.planning) {
     if (side === planner && o.legal.some(x => same(x, t))) { cls.push('legal'); attrs += ` data-act="move"`; }
-    if (side === planner && same(o.plan.move, t) && app.ui.mode === 'plan') cls.push('dest');
+    if (side === planner && same(o.plan.move, t) && st.phase === 'setup') cls.push('dest');
     if (side === planner && o.selfCover.some(x => same(x, t))) cls.push('cover-self');
     if (side !== planner) {
       if (o.cover.some(x => same(x, t))) cls.push('cover');
@@ -498,41 +486,40 @@ function tile(st, side, t, viewer, leftId, o) {
 function planPanel(st, pid) {
   const p = st.players[pid];
   const plan = app.ui.plan;
-  const isRead = app.ui.mode === 'read';
+  const setup = st.phase === 'setup';
   let html = `<div class="panel"><div class="panel-in">`;
-  html += `<div class="hd"><b>${isRead ? 'Sharingan Read — choose your Action' : `${esc(p.name)} — plan turn ${st.turn}`}</b><div class="spacer"></div><button class="primary" data-act="${isRead ? 'lockRead' : 'lock'}">Lock in</button></div>`;
+  html += `<div class="hd"><div><div class="small muted">Turn ${st.turn} · ${setup ? 'Phase 1 of 2' : 'Phase 2 of 2'}</div><b>${setup ? 'Move &amp; set up' : 'Attack, charge or defend'}</b></div><div class="spacer"></div><button class="primary" data-act="lock">Lock in</button></div>`;
   const s = scoutInfo(st, pid);
-  if (s) html += `<div class="scout">Ninken scent: ${s.waiting ? 'your target hasn\'t locked in yet.' : `they locked in <b>${s.type === 'read' ? 'a Sharingan Read' : esc(TYPES[s.type]?.name || s.type)}</b>.`}</div>`;
-  if (!isRead) {
-    html += `<div class="hint">${st.turn === 1 ? '<b>Turn 1:</b> pick your secret starting tile anywhere on your grid. ' : ''}Tap a <b>blue tile</b> to move (default: stay), then pick an Action — <b>orange</b> tiles show what it will hit from your new spot.${p.st.boundNow ? ' <b>You are Bound — no moving.</b>' : ''}</div>`;
-    const toggles = [];
-    if (p.shinobi === 'lee' && p.path === 'gates' && p.sig.gates < 6) toggles.push(`<label class="tog"><input type="checkbox" data-act="gate" ${plan.openGate ? 'checked' : ''}> Open Gate ${p.sig.gates + 1} (free; costs ${p.sig.gates + 1} HP per turn)</label>`);
-    if (canRead(p)) toggles.push(`<label class="tog"><input type="checkbox" data-act="read" ${plan.read ? 'checked' : ''}> Sharingan Read (2 Tomoe): lock only your Move</label>`);
-    if (toggles.length) html += `<div class="row" style="margin:6px 0">${toggles.join('')}</div>`;
-  } else html += `<div class="hint">Moves are done — everyone's position is final for this turn.</div>`;
+  if (s) html += `<div class="scout">${esc(s.via)}: ${s.waiting ? 'your target hasn\'t locked in yet.' : `they locked in <b>${s.type === 'none' ? 'no action' : esc(TYPES[s.type]?.name || s.type)}</b>.`}</div>`;
+  if (setup) {
+    html += `<div class="hint">${st.turn === 1 ? '<b>Turn 1:</b> pick your secret starting tile anywhere on your grid. ' : ''}Tap a <b>blue tile</b> to move (default: stay). Optionally add a <b>setup</b>: traps, terrain, clones, healing or prep. Attacks come in Phase 2, once you can see where everyone ended up.${p.st.boundNow ? ' <b>You are Bound — no moving.</b>' : ''}</div>`;
+    if (p.shinobi === 'lee' && p.path === 'gates' && p.sig.gates < 6) html += `<div class="row" style="margin:6px 0"><label class="tog"><input type="checkbox" data-act="gate" ${plan.openGate ? 'checked' : ''}> Open Gate ${p.sig.gates + 1} (free; costs ${p.sig.gates + 1} HP per turn)</label></div>`;
+  } else {
+    html += `<div class="hint">Everyone has moved. Pick what to do: <b>orange</b> tiles show what it will hit. No pick = Guard.${p.st.caught ? ' <b>You are Caught in a shadow — no action this turn.</b>' : ''}</div>`;
+    if (canRead(st, pid)) html += `<div class="row" style="margin:6px 0"><button data-act="useRead">Sharingan Read (2 Tomoe): see their action type</button></div>`;
+    else if (p.shinobi === 'sasuke' && p.sig.tomoe >= 2 && !st.reads[pid] && !st.plans[1 - pid]) html += `<div class="hint">Sharingan Read is available once your opponent locks in.</div>`;
+  }
   if (plan.action) {
     const j = jutsuInfo(plan.action.replace('copy:', ''));
     if (j?.target) html += `<div class="hint" style="margin:4px 0"><b>Aim:</b> tap a red enemy tile${plan.target ? ` — aiming at ${tileName(plan.target)}` : ''}.</div>`;
   }
-  if (!plan.read) {
-    const opts = actionOptions(st, pid, { openGate: plan.openGate });
-    const groups = [['jutsu', 'Jutsu'], ['signature', 'Signature'], ['copy', 'Copied (Copy Wheel)'], ['awaken', 'Awakening'], ['basic', 'Basic'], ['tool', 'Ninja tool']];
-    html += `<div class="acts">`;
-    for (const [g, label] of groups) {
-      const list = opts.filter(o => o.group === g);
-      if (!list.length) continue;
-      html += `<div class="grouplbl">${label}</div>`;
-      for (const o of list) {
-        const pat = (PATTERNS[o.pattern] || '').split(':')[0];
-        html += `<button class="act ${plan.action === o.id ? 'sel' : ''}" style="--c:${TYPES[o.type]?.color}" data-act="action" data-id="${esc(o.id)}" ${o.disabled ? 'disabled' : ''}>
-          <div class="t">${esc(o.name)}${o.charged ? ' <span class="chip" style="--c:#b8401a">Charged</span>' : ''}<span class="cost">${o.cost}</span></div>
-          <div class="d">${esc(TYPES[o.type]?.name || '')}${pat ? ' · ' + esc(pat) : ''}</div>
-          ${o.disabled ? `<div class="why">${esc(o.disabled)}</div>` : `<div class="d">${esc(o.desc)}</div>`}</button>`;
-      }
+  const opts = actionOptions(st, pid, { openGate: plan.openGate });
+  const groups = [['jutsu', 'Jutsu'], ['signature', 'Signature'], ['copy', 'Copied (Copy Wheel)'], ['awaken', 'Awakening'], ['basic', 'Basic'], ['tool', 'Ninja tool']];
+  html += `<div class="acts">`;
+  if (setup) html += `<button class="act ${!plan.action ? 'sel' : ''}" style="--c:#555" data-act="noSetup"><div class="t">No setup</div><div class="d">Just move.</div></button>`;
+  for (const [g, label] of groups) {
+    const list = opts.filter(o => o.group === g);
+    if (!list.length) continue;
+    html += `<div class="grouplbl">${label}</div>`;
+    for (const o of list) {
+      const pat = (PATTERNS[o.pattern] || '').split(':')[0];
+      html += `<button class="act ${plan.action === o.id ? 'sel' : ''}" style="--c:${TYPES[o.type]?.color}" data-act="action" data-id="${esc(o.id)}" ${o.disabled ? 'disabled' : ''}>
+        <div class="t">${esc(o.name)}${o.charged ? ' <span class="chip" style="--c:#b8401a">Charged</span>' : ''}<span class="cost">${o.cost}</span></div>
+        <div class="d">${esc(TYPES[o.type]?.name || '')}${pat ? ' · ' + esc(pat) : ''}</div>
+        ${o.disabled ? `<div class="why">${esc(o.disabled)}</div>` : `<div class="d">${esc(o.desc)}</div>`}</button>`;
     }
-    html += `</div>`;
   }
-  html += `</div></div>`;
+  html += `</div></div></div>`;
   return html;
 }
 
@@ -611,9 +598,9 @@ function renderHelp() {
     <p>Each player owns a 3×3 grid. Rows are lanes (Top, Middle, Bottom); columns are Back, Mid and Front. You only move on your own grid.</p>
     <p><b>Range</b> is the number of columns between you: both in Front = <b>Close (2)</b>, 3–4 = <b>Mid</b>, 5–6 = <b>Far</b>. Switching rows is how you dodge.</p></div>
   <div class="card" style="margin-top:10px"><h2>2 · A turn</h2>
-    <ol><li>Both players secretly lock in a <b>Move</b> (stay, or step one tile) and an <b>Action</b>. Take your time — there's no planning timer.</li>
-    <li>Both are revealed and play out one at a time. The shinobi with the higher <b>Speed</b> moves first, then traps trigger and any Charged jutsu from last turn lands.</li>
-    <li>Actions play out in Speed order too, but count as simultaneous: a KO'd shinobi's attack still lands that turn. Aimed attacks hit whatever is on their tiles <i>after</i> both moves, so every aim is a read.</li>
+    <ol><li><b>Phase 1: move &amp; set up.</b> Both players secretly pick a Move (stay, or step one tile) and, optionally, a setup: traps, terrain, clones, healing or prep. Both moves play out (faster <b>Speed</b> first), traps trigger, any Charged jutsu from last turn lands, then setups resolve.</li>
+    <li><b>Phase 2: attack.</b> Now you can see where everyone stands. Both players secretly pick an attack, a Charged jutsu, Guard, Charge Chakra and so on. The read is <i>what</i> they'll do: hit now, wind up something huge, or brace.</li>
+    <li>Phase 2 actions play out one at a time in Speed order but count as simultaneous: a KO'd shinobi's attack still lands that turn. There are no timers.</li>
     <li>Whenever damage is about to land, the defender may spend a <b>Substitution stock</b> (${CONST.subStocks} per round) to cancel it and reappear anywhere on their grid.</li></ol></div>
   <div class="card" style="margin-top:10px"><h2>3 · The triangle</h2>
     <div class="tri">${typeChip('tai')} beats ${typeChip('gen')} beats ${typeChip('nin')} beats ${typeChip('tai')}</div>
@@ -668,7 +655,8 @@ document.addEventListener('click', e => {
       renderBattle(app.ui.planner); break;
     }
     case 'lock': lockIn(); break;
-    case 'lockRead': lockRead(); break;
+    case 'noSetup': app.ui.plan.action = null; app.ui.plan.target = null; renderBattle(app.ui.planner); break;
+    case 'useRead': useRead(app.match, app.ui.planner); renderBattle(app.ui.planner); break;
     case 'react': react(el.dataset.use); break;
     case 'reactTile': app.ui.reactPick = { r: +el.dataset.r, c: +el.dataset.c }; document.querySelectorAll('.mini .tile').forEach(t => t.classList.toggle('pick', +t.dataset.r === app.ui.reactPick.r && +t.dataset.c === app.ui.reactPick.c)); break;
     case 'nextRound': doNextRound(); break;
@@ -682,7 +670,6 @@ document.addEventListener('change', e => {
     case 'timer': app.timerOn = el.checked; saveSettings(); break;
     case 'fast': app.fast = el.checked; saveSettings(); break;
     case 'gate': app.ui.plan.openGate = el.checked; if (!legalMoves(app.match, app.ui.planner, { openGate: el.checked }).some(t => same(t, app.ui.plan.move))) app.ui.plan.move = { ...app.match.players[app.ui.planner].pos }; renderBattle(app.ui.planner); break;
-    case 'read': app.ui.plan.read = el.checked; if (el.checked) app.ui.plan.action = null; renderBattle(app.ui.planner); break;
   }
 });
 

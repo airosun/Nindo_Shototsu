@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { formAll } from './helpers.js';
 import assert from 'node:assert/strict';
 import { simulate, hitDamage } from '../engine/combat.js';
 import { createMatch, applyIntent, randomPlacement, teamProblem, ROSTER_LIST, legalMoves, matchView } from '../engine/match.js';
@@ -6,6 +7,7 @@ import { createCpu, pickTeam } from '../engine/cpu.js';
 
 function battle(cells, leaderSkills = ['will-of-fire', 'barrier-team'], firstSeat = 0) {
   const m = createMatch({ cells, leaderSkills, firstSeat });
+  formAll(m);
   for (const s of [0, 1]) applyIntent(m, s, { type: 'hideIntel', scrolls: randomPlacement(m, s) });
   return m;
 }
@@ -59,14 +61,14 @@ test('support: Mystic Palm heals an adjacent ally; rally buffs last the turn', (
   m.activeSeat = 0;
   assert.ok(legalMoves(m, 0).some(o => o.support === naruto.uid));
   applyIntent(m, 0, { type: 'move', uid: sakura.uid, r: 8, c: 2, support: naruto.uid });
-  assert.equal(naruto.hp, 32);
+  assert.equal(naruto.hp, 30);
   assert.throws(() => applyIntent(m, 0, { type: 'move', uid: U(m, 'shikamaru').uid, r: 0, c: 0, support: naruto.uid }), /not your phase|can't/);
 });
 
 test('Leader Skills: Will of Fire buffs at turn 2, matching skills cancel, Feint gives a second action', () => {
   const m = battle([['naruto', 'sakura', 'shikamaru', 'kakashi'], ['gaara', 'temari', 'kisame', 'deidara']], ['will-of-fire', 'barrier-team']);
   while (m.turn === 1) applyIntent(m, m.activeSeat, { type: 'endAction' });
-  assert.equal(U(m, 'naruto').buffs.atk, 4);
+  assert.equal(U(m, 'naruto').buffs.atk, 3);
   const same = createMatch({ leaderSkills: ['will-of-fire', 'will-of-fire'] });
   assert.deepEqual(same.leaderSkill, [null, null]);
   const f = battle([['naruto', 'sakura', 'shikamaru', 'kakashi'], ['gaara', 'temari', 'kisame', 'deidara']], ['shadow-clone-feint', 'barrier-team'], 0);
@@ -85,7 +87,7 @@ test('CPU teams play full matches with kits and Leader Skills without an illegal
     const teams = [pickTeam(), pickTeam()];
     const m = createMatch({ cells: teams.map(t => t.cell), leaderSkills: teams.map(t => t.leaderSkill) });
     const cpus = [createCpu(0), createCpu(1)];
-    for (const s of [0, 1]) applyIntent(m, s, cpus[s].decideMatch(m));
+    for (let k = 0; k < 2; k++) for (const s of [0, 1]) { const pre = cpus[s].decideMatch(m); if (pre) applyIntent(m, s, pre); }
     let steps = 0;
     while (m.phase !== 'over' && steps++ < 800) applyIntent(m, m.activeSeat, cpus[m.activeSeat].decideMatch(m));
     assert.equal(m.phase, 'over');

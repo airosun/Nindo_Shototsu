@@ -85,7 +85,7 @@ label.tog { display: inline-flex; gap: 8px; align-items: center; cursor: pointer
 .tile { position: relative; border-radius: 4px; background: #5c7a3c; }
 .tile.forest { background: #2f5a2a; } .tile.water { background: #2e6a9a; } .tile.cliff { background: #5a4a3c; }
 .tile.grass { background: #7f9a3a; } .tile.ruins { background: #6b6259; }
-.tile .glyph { position: absolute; inset: 0; display: grid; place-items: center; font-size: calc(var(--tile) * .42); opacity: .55; pointer-events: none; }
+
 .tile.zone-deploy-own::after, .tile.zone-deploy-enemy::after, .tile.zone-intel-own::after { content: ''; position: absolute; inset: 0; border-radius: 4px; pointer-events: none; }
 .tile.zone-deploy-own::after { box-shadow: inset 0 0 0 2px #4fa8ff88; }
 .tile.zone-deploy-enemy::after { box-shadow: inset 0 0 0 2px #ff6a4d88; }
@@ -157,7 +157,7 @@ label.tog { display: inline-flex; gap: 8px; align-items: center; cursor: pointer
 .scroll.own.exposed { filter: drop-shadow(0 0 4px var(--bad)); }
 .scroll.gone { opacity: .35; filter: grayscale(1); }
 .tile.can-collect { outline: 3px solid var(--warn); outline-offset: -3px; }
-.tile.searched::after { content: '✓'; position: absolute; left: 3px; bottom: 1px; font-size: 10px; color: #fff8; pointer-events: none; }
+
 button.gold { background: var(--warn); border-color: var(--warn); color: #1a0e02; font-weight: 800; }
 
 /* ---------- phase 5: team builder, kits, support ---------- */
@@ -197,3 +197,38 @@ input[type=range] { accent-color: var(--accent); }
 .banner { border-color: var(--warn); color: var(--warn); width: min(100%, 520px); text-align: center; }
 .surrender { padding: 5px 12px; font-size: 12px; color: var(--muted); }
 .surrender.armed { border-color: var(--bad); color: var(--bad); }
+
+/* ---------- icons and terrain art ---------- */
+.ico { width: 1.15em; height: 1.15em; vertical-align: -0.2em; flex: none; }
+.tile .terrain { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+.board { gap: 1px; }
+.tile { border-radius: 2px; }
+.tile .searchmark { position: absolute; left: 2px; bottom: 1px; z-index: 2; color: #fffa; pointer-events: none; }
+.tile .searchmark .ico { width: 11px; height: 11px; }
+.scroll .ico { width: 100%; height: 100%; }
+.tile .scroll { width: 42%; height: 42%; }
+.tile:not(:has(.unit)) .scroll { inset: 18%; width: auto; height: auto; display: block; }
+.unit .crown { top: 1px; left: 1px; width: 14px; height: 14px; line-height: 0; }
+.unit .crown .ico { width: 14px; height: 14px; }
+.unit .status { position: absolute; top: 1px; right: 1px; display: flex; gap: 1px; }
+.unit .status .ico { width: 12px; height: 12px; filter: drop-shadow(0 1px 1px #000); }
+.rcard .tags { display: flex; gap: 4px; align-items: center; color: var(--muted); }
+.rcard .tags .ico { width: 15px; height: 15px; }
+.cellslot span .ico, .pill .ico, .muted .ico, p .ico { width: 14px; height: 14px; }
+.warnline { color: var(--warn); }
+#r-first .ico, #r-prev .ico, #r-next .ico, #r-last .ico { width: 18px; height: 18px; }
+
+/* ---------- action animation ---------- */
+.board { position: relative; }
+.tile .terrain { border-radius: 2px; }
+.pop { position: absolute; z-index: 60; transform: translate(-50%, 0); pointer-events: none; font-weight: 800; white-space: nowrap;
+  text-shadow: 0 0 3px #000, 0 2px 0 #000; animation: popup 1.25s ease-out forwards; font-size: 20px; }
+.pop.dmg { color: #fff; }
+.pop.heal { color: #7dff6a; }
+.pop.ult { color: var(--warn); font-size: 14px; }
+.pop.info { color: #9fd6ff; font-size: 14px; }
+.pop.ko { color: var(--bad); font-size: 22px; font-family: var(--display); }
+@keyframes popup { 0% { opacity: 0; transform: translate(-50%, 6px) scale(.8); } 15% { opacity: 1; transform: translate(-50%, -6px) scale(1.15); } 30% { transform: translate(-50%, -10px) scale(1); } 100% { opacity: 0; transform: translate(-50%, -38px); } }
+.unit .hpbar i { transition: width .35s ease; }
+.unit.ko { transition: opacity .45s, filter .45s; opacity: 0; filter: grayscale(1); }
+.popdmg { display: none; }

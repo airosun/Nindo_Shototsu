@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { formAll } from './helpers.js';
 import assert from 'node:assert/strict';
 import { createMatch, applyIntent, placementProblem, randomPlacement, matchView, legalMoves } from '../engine/match.js';
 import { createCpu, planHiding } from '../engine/cpu.js';
@@ -20,6 +21,7 @@ test('placement rules: 3 real + 1 decoy, Intel zone only, 1 tile apart, a real s
 
 test('battle starts only after both hide; the enemy never sees hidden scrolls', () => {
   const m = createMatch();
+  formAll(m);
   applyIntent(m, 0, { type: 'hideIntel', scrolls: randomPlacement(m, 0) });
   assert.equal(m.phase, 'setup');
   assert.throws(() => applyIntent(m, 0, { type: 'endAction' }), /already hidden|Hide your Intel/);

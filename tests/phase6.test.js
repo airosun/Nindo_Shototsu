@@ -24,13 +24,13 @@ test('a replay rebuilds the match exactly, frame by frame', () => {
     const teams = [pickTeam(), pickTeam()];
     const m = createMatch({ mapId, cells: teams.map(t => t.cell), leaderSkills: ['interrogation', 'will-of-fire'] });
     const cpus = [createCpu(0), createCpu(1)];
-    for (const s of [0, 1]) applyIntent(m, s, cpus[s].decideMatch(m));
+    for (let k = 0; k < 2; k++) for (const s of [0, 1]) { const pre = cpus[s].decideMatch(m); if (pre) applyIntent(m, s, pre); }
     while (m.phase !== 'over') applyIntent(m, m.activeSeat, cpus[m.activeSeat].decideMatch(m));
     const R = replayFrames(m);
     const last = R.frames.at(-1);
     assert.deepEqual(last.score, m.score);
     assert.deepEqual(last.units.map(u => [u.uid, u.r, u.c, u.hp]), m.units.map(u => [u.uid, u.r, u.c, u.hp]));
-    assert.equal(R.frames.length, m.history.length - 1, 'a start frame, then one per battle intent');
+    assert.equal(R.frames.length, m.history.length - 3, 'a start frame, then one per battle intent');
   }
 });
 
@@ -64,4 +64,36 @@ test('surrender ends the match for the other side; rematch reopens the lobby wit
   rm.act(room, 0, { type: 'ready' });
   assert.equal(room.status, 'playing');
   assert.equal(room.match.maxTurns, 10);
+});
+
+test('formation comes first: back 2 rows only, enemy cell hidden until the battle, then Intel', async () => {
+  const { formationProblem, matchView: view } = await import('../engine/match.js');
+  const { planFormation } = await import('../engine/cpu.js');
+  const m = createMatch({ cells: [['naruto', 'gaara', 'kisame', 'sasori'], ['sakura', 'temari', 'kankuro', 'deidara']] });
+  assert.equal(m.phase, 'formation');
+  assert.throws(() => applyIntent(m, 0, { type: 'hideIntel', scrolls: randomPlacement(m, 0) }), /formation first/);
+  const mine = m.units.filter(u => u.seat === 0);
+  const bad = Object.fromEntries(mine.map((u, i) => [u.uid, [5, i]]));
+  assert.match(formationProblem(m, 0, bad), /back 2 rows/);
+  for (let i = 0; i < 20; i++) for (const s of [0, 1]) assert.equal(formationProblem(m, s, planFormation(m, s)), null);
+  assert.equal(view(m, 0).units.filter(u => u.seat === 1).length, 0, "the enemy cell is hidden");
+  applyIntent(m, 0, { type: 'formation', positions: planFormation(m, 0) });
+  applyIntent(m, 1, { type: 'formation', positions: planFormation(m, 1) });
+  assert.equal(m.phase, 'setup');
+  assert.equal(view(m, 0).units.filter(u => u.seat === 1).length, 0, 'still hidden while hiding Intel');
+  for (const s of [0, 1]) applyIntent(m, s, { type: 'hideIntel', scrolls: randomPlacement(m, s) });
+  assert.equal(view(m, 0).units.length, 8);
+});
+
+test('each action records a move and its strikes for the animation', () => {
+  const m = createMatch({ firstSeat: 0 });
+  const cpus = [createCpu(0), createCpu(1)];
+  for (let k = 0; k < 2; k++) for (const s of [0, 1]) { const pre = cpus[s].decideMatch(m); if (pre) applyIntent(m, s, pre); }
+  let combats = 0;
+  while (m.phase !== 'over') {
+    applyIntent(m, m.activeSeat, cpus[m.activeSeat].decideMatch(m));
+    const a = m.lastAction;
+    if (a?.combat) { combats++; assert.ok(a.combat.strikes.length >= 1); assert.equal(typeof a.combat.hpBefore.d, 'number'); }
+  }
+  assert.ok(combats > 0);
 });

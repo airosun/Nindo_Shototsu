@@ -18,7 +18,7 @@ for (let g = 0; g < N; g++) {
   const teams = [pickTeam(), pickTeam()];
   const m = createMatch({ mapId, maxTurns, cells: teams.map(t => t.cell), leaderSkills: teams.map(t => t.leaderSkill) });
   const cpus = [createCpu(0), createCpu(1)];
-  for (const s of [0, 1]) applyIntent(m, s, cpus[s].decideMatch(m));
+  for (let k = 0; k < 2; k++) for (const s of [0, 1]) { const pre = cpus[s].decideMatch(m); if (pre) applyIntent(m, s, pre); }
   let steps = 0;
   while (m.phase !== 'over' && steps++ < 2000) applyIntent(m, m.activeSeat, cpus[m.activeSeat].decideMatch(m));
   ends[m.endReason]++;

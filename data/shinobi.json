@@ -10,18 +10,18 @@
    "style": "nin",
    "nature": "wind",
    "hp": 44,
-   "atk": 48,
+   "atk": 37,
    "spd": 32,
-   "def": 28,
-   "res": 24,
+   "def": 27,
+   "res": 25,
    "jutsu": {
     "name": "Rasengan",
-    "desc": "When attacking: foe Res −5.",
+    "desc": "When attacking: foe Res −3.",
     "mods": [
      {
       "when": "initiate",
       "foe": {
-       "res": -5
+       "res": -3
       }
      }
     ]
@@ -35,27 +35,27 @@
    },
    "stance": {
     "name": "Sage Mode",
-    "desc": "When attacking: Atk +6.",
+    "desc": "When attacking: Atk +3.",
     "mods": [
      {
       "when": "initiate",
       "self": {
-       "atk": 6
+       "atk": 3
       }
      }
     ]
    },
    "technique": {
     "name": "Never Give Up",
-    "desc": "Once per match, survive a lethal hit with 1 HP, then Atk/Spd +5 for the rest of the match.",
+    "desc": "Once per match, survive a lethal hit with 1 HP, then Atk +3 and Spd +5 for the rest of the match.",
     "type": "neverGiveUp"
    },
    "aura": {
     "name": "Will of the Leaf",
-    "desc": "Allies within 2 tiles: Atk +3 in combat.",
+    "desc": "Allies within 2 tiles: Atk +2 in combat.",
     "range": 2,
     "stats": {
-     "atk": 3
+     "atk": 2
     }
    }
   },
@@ -68,9 +68,9 @@
    "style": "nin",
    "nature": "lightning",
    "hp": 37,
-   "atk": 48,
+   "atk": 37,
    "spd": 37,
-   "def": 22,
+   "def": 23,
    "res": 26,
    "jutsu": {
     "name": "Chidori",
@@ -123,18 +123,18 @@
    "style": "tai",
    "nature": "water",
    "hp": 44,
-   "atk": 46,
+   "atk": 36,
    "spd": 28,
-   "def": 32,
-   "res": 22,
+   "def": 30,
+   "res": 23,
    "jutsu": {
     "name": "Cherry Blossom Impact",
-    "desc": "When attacking: Atk +5.",
+    "desc": "When attacking: Atk +3.",
     "mods": [
      {
       "when": "initiate",
       "self": {
-       "atk": 5
+       "atk": 3
       }
      }
     ]
@@ -149,15 +149,15 @@
    },
    "support": {
     "name": "Mystic Palm",
-    "desc": "Heal an adjacent ally 12 HP.",
+    "desc": "Heal an adjacent ally 10 HP.",
     "type": "heal",
-    "amount": 12
+    "amount": 10
    },
    "technique": {
     "name": "Hundred Healings Seal",
-    "desc": "Start of each turn: heal 8 HP.",
+    "desc": "Start of each turn: heal 5 HP.",
     "type": "regen",
-    "amount": 8
+    "amount": 5
    }
   },
   {
@@ -169,18 +169,18 @@
    "style": "nin",
    "nature": "lightning",
    "hp": 40,
-   "atk": 45,
+   "atk": 36,
    "spd": 34,
    "def": 25,
    "res": 28,
    "jutsu": {
     "name": "Lightning Blade",
-    "desc": "When attacking: foe Res −5.",
+    "desc": "When attacking: foe Res −3.",
     "mods": [
      {
       "when": "initiate",
       "foe": {
-       "res": -5
+       "res": -3
       }
      }
     ]
@@ -194,11 +194,11 @@
    },
    "stance": {
     "name": "Copy Wheel Eye",
-    "desc": "Foe Atk −3 in combat.",
+    "desc": "Foe Atk −2 in combat.",
     "mods": [
      {
       "foe": {
-       "atk": -3
+       "atk": -2
       }
      }
     ]
@@ -226,10 +226,10 @@
    "style": "nin",
    "nature": "fire",
    "hp": 40,
-   "atk": 42,
+   "atk": 34,
    "spd": 30,
-   "def": 22,
-   "res": 32,
+   "def": 23,
+   "res": 30,
    "jutsu": {
     "name": "Shadow Possession",
     "desc": "When attacking: foe Spd −6.",
@@ -251,22 +251,22 @@
    },
    "support": {
     "name": "Strategist's Plan",
-    "desc": "Adjacent ally gets Atk/Spd +4 for the rest of the turn.",
+    "desc": "Adjacent ally gets Atk +3 and Spd +4 for the rest of the turn.",
     "type": "rally",
     "stats": {
-     "atk": 4,
+     "atk": 3,
      "spd": 4
     }
    },
    "stance": {
     "name": "Calculated Defense",
-    "desc": "When attacked: Def/Res +4.",
+    "desc": "When attacked: Def/Res +3.",
     "mods": [
      {
       "when": "defend",
       "self": {
-       "def": 4,
-       "res": 4
+       "def": 3,
+       "res": 3
       }
      }
     ]
@@ -286,10 +286,10 @@
    "style": "tai",
    "nature": "none",
    "hp": 40,
-   "atk": 44,
+   "atk": 35,
    "spd": 34,
-   "def": 24,
-   "res": 30,
+   "def": 25,
+   "res": 29,
    "jutsu": {
     "name": "Gentle Fist",
     "desc": "Hits the lower of the foe's Def or Res.",
@@ -308,18 +308,18 @@
    },
    "technique": {
     "name": "Byakugan · Chakra Point Strike",
-    "desc": "Sensor (2 tiles). After she lands a hit, the foe's Atk is −5 until the end of its next action.",
+    "desc": "Sensor (2 tiles). After she lands a hit, the foe's Atk is −3 until the end of its next action.",
     "type": "sensor",
     "radius": 2,
-    "chakraBlock": 5
+    "chakraBlock": 3
    },
    "aura": {
     "name": "Guardian's Resolve",
-    "desc": "Allies within 2 tiles: Def/Res +3 in combat.",
+    "desc": "Allies within 2 tiles: Def/Res +2 in combat.",
     "range": 2,
     "stats": {
-     "def": 3,
-     "res": 3
+     "def": 2,
+     "res": 2
     }
    }
   },
@@ -332,7 +332,7 @@
    "style": "tai",
    "nature": "none",
    "hp": 42,
-   "atk": 46,
+   "atk": 36,
    "spd": 32,
    "def": 26,
    "res": 28,
@@ -369,18 +369,18 @@
    "style": "tai",
    "nature": "none",
    "hp": 44,
-   "atk": 50,
+   "atk": 38,
    "spd": 40,
    "def": 26,
-   "res": 16,
+   "res": 22,
    "jutsu": {
     "name": "Leaf Hurricane",
-    "desc": "When attacking: Atk/Spd +3.",
+    "desc": "When attacking: Atk +2, Spd +3.",
     "mods": [
      {
       "when": "initiate",
       "self": {
-       "atk": 3,
+       "atk": 2,
        "spd": 3
       }
      }
@@ -395,14 +395,14 @@
    },
    "stance": {
     "name": "Eight Gates",
-    "desc": "At 75% HP or less: Atk/Spd +6 in combat.",
+    "desc": "At 75% HP or less: Atk +4, Spd +6 in combat.",
     "mods": [
      {
       "cond": {
        "hpBelowPct": 75
       },
       "self": {
-       "atk": 6,
+       "atk": 4,
        "spd": 6
       }
      }
@@ -424,10 +424,10 @@
    "style": "nin",
    "nature": "earth",
    "hp": 40,
-   "atk": 44,
+   "atk": 35,
    "spd": 22,
-   "def": 36,
-   "res": 30,
+   "def": 33,
+   "res": 29,
    "jutsu": {
     "name": "Sand Coffin",
     "desc": "When attacking: foe Spd −5.",
@@ -449,13 +449,13 @@
    },
    "stance": {
     "name": "Sand Armor",
-    "desc": "When attacked: Def +6, Res +4.",
+    "desc": "When attacked: Def +4, Res +3.",
     "mods": [
      {
       "when": "defend",
       "self": {
-       "def": 6,
-       "res": 4
+       "def": 4,
+       "res": 3
       }
      }
     ]
@@ -475,18 +475,18 @@
    "style": "nin",
    "nature": "wind",
    "hp": 38,
-   "atk": 46,
+   "atk": 36,
    "spd": 32,
-   "def": 20,
-   "res": 30,
+   "def": 22,
+   "res": 29,
    "jutsu": {
     "name": "Wind Scythe",
-    "desc": "When attacking: Atk +3. Wind hits Aerial units ×1.5.",
+    "desc": "When attacking: Atk +2. Wind hits Aerial units ×1.5.",
     "mods": [
      {
       "when": "initiate",
       "self": {
-       "atk": 3
+       "atk": 2
       }
      }
     ]
@@ -525,18 +525,18 @@
    "style": "weapon",
    "nature": "none",
    "hp": 46,
-   "atk": 46,
+   "atk": 36,
    "spd": 22,
-   "def": 32,
+   "def": 30,
    "res": 28,
    "jutsu": {
     "name": "Poison Blades",
-    "desc": "When attacking: foe Def −5.",
+    "desc": "When attacking: foe Def −3.",
     "mods": [
      {
       "when": "initiate",
       "foe": {
-       "def": -5
+       "def": -3
       }
      }
     ]
@@ -550,9 +550,9 @@
    },
    "technique": {
     "name": "Salamander Shield",
-    "desc": "Takes 5 less damage from each close-range (Range 1) hit.",
+    "desc": "Takes 3 less damage from each close-range (Range 1) hit.",
     "type": "antiMelee",
-    "amount": 5
+    "amount": 3
    }
   },
   {
@@ -564,19 +564,19 @@
    "style": "gen",
    "nature": "fire",
    "hp": 37,
-   "atk": 46,
+   "atk": 36,
    "spd": 35,
-   "def": 20,
+   "def": 22,
    "res": 28,
    "jutsu": {
     "name": "Tsukuyomi",
-    "desc": "When attacking: foe Atk/Res −4.",
+    "desc": "When attacking: foe Atk/Res −3.",
     "mods": [
      {
       "when": "initiate",
       "foe": {
-       "atk": -4,
-       "res": -4
+       "atk": -3,
+       "res": -3
       }
      }
     ]
@@ -603,16 +603,16 @@
    "style": "weapon",
    "nature": "water",
    "hp": 52,
-   "atk": 48,
+   "atk": 37,
    "spd": 20,
-   "def": 36,
-   "res": 22,
+   "def": 33,
+   "res": 23,
    "jutsu": {
     "name": "Samehada",
-    "desc": "Heal 8 HP after combat.",
+    "desc": "Heal 5 HP after combat.",
     "mods": [
      {
-      "heal": 8
+      "heal": 5
      }
     ]
    },
@@ -625,13 +625,13 @@
    },
    "stance": {
     "name": "Tailless Tailed Beast",
-    "desc": "When attacked: Atk/Def +4.",
+    "desc": "When attacked: Atk/Def +3.",
     "mods": [
      {
       "when": "defend",
       "self": {
-       "atk": 4,
-       "def": 4
+       "atk": 3,
+       "def": 3
       }
      }
     ]
@@ -651,18 +651,18 @@
    "style": "nin",
    "nature": "earth",
    "hp": 37,
-   "atk": 47,
+   "atk": 37,
    "spd": 30,
-   "def": 18,
+   "def": 22,
    "res": 26,
    "jutsu": {
     "name": "C1 Clay Birds",
-    "desc": "When attacking: Atk +4.",
+    "desc": "When attacking: Atk +3.",
     "mods": [
      {
       "when": "initiate",
       "self": {
-       "atk": 4
+       "atk": 3
       }
      }
     ]
@@ -695,18 +695,18 @@
    "style": "weapon",
    "nature": "none",
    "hp": 40,
-   "atk": 47,
+   "atk": 37,
    "spd": 26,
-   "def": 28,
+   "def": 27,
    "res": 26,
    "jutsu": {
     "name": "Hiruko's Tail",
-    "desc": "When attacking: foe Def −4.",
+    "desc": "When attacking: foe Def −3.",
     "mods": [
      {
       "when": "initiate",
       "foe": {
-       "def": -4
+       "def": -3
       }
      }
     ]
@@ -720,21 +720,21 @@
    },
    "stance": {
     "name": "Puppet Armor",
-    "desc": "When attacked: Def +5.",
+    "desc": "When attacked: Def +4.",
     "mods": [
      {
       "when": "defend",
       "self": {
-       "def": 5
+       "def": 4
       }
      }
     ]
    },
    "technique": {
     "name": "Poison Puppetry",
-    "desc": "After he attacks, the foe takes 7 poison damage at the start of the next turn (never below 1 HP).",
+    "desc": "After he attacks, the foe takes 5 poison damage at the start of the next turn (never below 1 HP).",
     "type": "poison",
-    "amount": 7
+    "amount": 5
    }
   },
   {
@@ -746,9 +746,9 @@
    "style": "tai",
    "nature": "none",
    "hp": 44,
-   "atk": 41,
+   "atk": 34,
    "spd": 30,
-   "def": 24,
+   "def": 25,
    "res": 28,
    "jutsu": {
     "name": "Kunai",
@@ -764,9 +764,9 @@
    },
    "support": {
     "name": "Healing Bite",
-    "desc": "Heal an adjacent ally 15 HP.",
+    "desc": "Heal an adjacent ally 12 HP.",
     "type": "heal",
-    "amount": 15
+    "amount": 12
    },
    "technique": {
     "name": "Sensory Mastery",
@@ -776,10 +776,10 @@
    },
    "aura": {
     "name": "Chakra Sharing",
-    "desc": "Allies within 2 tiles: Res +3 in combat.",
+    "desc": "Allies within 2 tiles: Res +2 in combat.",
     "range": 2,
     "stats": {
-     "res": 3
+     "res": 2
     }
    }
   }
@@ -788,7 +788,7 @@
   {
    "id": "will-of-fire",
    "name": "Will of Fire",
-   "desc": "Start of turns 2–10: the leader and allies within 2 tiles get Atk/Spd/Def/Res +4 for the turn."
+   "desc": "Start of turns 2–10: the leader and allies within 2 tiles get Atk/Spd/Def/Res +3 for the turn."
   },
   {
    "id": "sensory-network",

@@ -65,7 +65,8 @@ export function createMatch({
     });
   });
   return {
-    phase: 'setup', // setup (both players hide Intel) → battle → over
+    phase: 'formation', // formation (place your cell) → setup (hide Intel) → battle → over
+    formed: [false, false],
     params, rng: seed >>> 0, history: [],
     map, turn: 1, maxTurns,
     firstSeat, activeSeat: firstSeat,
@@ -78,7 +79,7 @@ export function createMatch({
     leaderSkill: leaderSkills.map((id, seat) => (id && id !== leaderSkills[1 - seat] ? id : null)),
     leaderSkillPicked: [...leaderSkills],
     feintUsed: [false, false],
-    log: ['Both players are hiding their Intel.',
+    log: ['Both players are setting their starting formation.',
       ...(leaderSkills[0] === leaderSkills[1] ? ['Both Leader Skills are the same, so they cancel out.'] : [])],
     winner: null, endReason: null,
   };
@@ -95,6 +96,30 @@ function canFeint(m, seat) {
   return leader.acted;
 }
 const canAct = (m, seat) => alive(m, seat).some(u => !u.acted);
+
+// ---------- Formation ----------
+/** Tiles a seat may start a given shinobi on: its deployment rows, on ground that shinobi can stand on. */
+export function deployTiles(m, seat, u) {
+  const out = [];
+  for (let r = 0; r < m.map.rows; r++) for (let c = 0; c < m.map.cols; c++) {
+    if (zoneFor(r, seat, m.map.rows) === 'deploy' && (!u || moveCostOk(m, u, r, c))) out.push(key(r, c));
+  }
+  return out;
+}
+
+/** Returns a readable problem with a formation ({ uid: [r, c] }), or null. */
+export function formationProblem(m, seat, positions) {
+  const cell = m.units.filter(u => u.seat === seat);
+  if (!positions || cell.some(u => !Array.isArray(positions[u.uid]))) return 'Place all 4 shinobi.';
+  const used = new Set();
+  for (const u of cell) {
+    const [r, c] = positions[u.uid].map(Number);
+    if (!deployTiles(m, seat, u).includes(key(r, c))) return `${u.name} must start on a tile it can stand on in your back 2 rows.`;
+    if (used.has(key(r, c))) return 'Two shinobi are on the same tile.';
+    used.add(key(r, c));
+  }
+  return null;
+}
 
 // ---------- Intel ----------
 const HIDE_TERRAIN = new Set(['.', 'F', 'G']); // tiles a Standard shinobi can stand on
@@ -223,7 +248,7 @@ export function replayFrames(m) {
   for (const step of m.history) {
     const before = r.log.length;
     applyIntentInner(r, step.seat, step.intent);
-    if (r.phase !== 'setup') frames.push(snap(before));
+    if (r.phase !== 'setup' && r.phase !== 'formation') frames.push(snap(before));
   }
   return { map: r.map, frames, winner: m.winner, endReason: m.endReason };
 }
@@ -237,6 +262,17 @@ function applyIntentInner(m, seat, intent) {
   }
   // Log tokens: @N = seat N's name, #r,c# = a tile; each client fills these in from its own side.
   const who = n => `@${n}`;
+  if (m.phase === 'formation') {
+    if (intent?.type !== 'formation') throw new Error('Set your formation first.');
+    if (m.formed[seat]) throw new Error('Your formation is already set.');
+    const problem = formationProblem(m, seat, intent.positions);
+    if (problem) throw new Error(problem);
+    for (const u of m.units.filter(x => x.seat === seat)) [u.r, u.c] = intent.positions[u.uid].map(Number);
+    m.formed[seat] = true;
+    m.log.push(`${who(seat)} has set their formation.`);
+    if (m.formed[0] && m.formed[1]) { m.phase = 'setup'; m.log.push('Both players are hiding their Intel.'); }
+    return;
+  }
   if (m.phase === 'setup') {
     if (intent?.type !== 'hideIntel') throw new Error('Hide your Intel first.');
     if (m.hidden[seat]) throw new Error('Your Intel is already hidden.');
@@ -280,14 +316,20 @@ function applyIntentInner(m, seat, intent) {
       if (!scroll) throw new Error('There is no revealed enemy scroll on that tile.');
     }
     const stayed = u.r === r && u.c === c;
+    // What the client needs to animate this action: move first, then each strike or effect.
+    const action = { seq: (m.lastAction?.seq || 0) + 1, seat, uid: u.uid, from: [u.r, u.c], to: [r, c] };
+    if (foe) action.combat = { attacker: u.uid, defender: foe.uid, hpBefore: { a: u.hp, d: foe.hp }, from: [foe.r, foe.c] };
+    if (ally) action.support = { target: ally.uid, hpBefore: ally.hp, from: [ally.r, ally.c] };
     u.r = r; u.c = c; u.acted = true;
     const wasBound = u.bound, hadDebuff = Object.keys(u.debuffs).length > 0;
     if (!stayed) m.log.push(`${who(seat)}: ${u.name} moves to #${r},${c}#.`);
     // Effects that last "until the end of its next action" wear off now (before new ones land).
     if (wasBound) u.bound = false;
     if (hadDebuff) u.debuffs = {};
-    if (foe) resolveCombat(m, u, foe);
-    if (ally) useSupport(m, u, ally);
+    if (foe) { resolveCombat(m, u, foe); action.combat.strikes = m.lastCombat.strikes; action.combat.ko = [u, foe].filter(x => x.hp <= 0).map(x => x.uid); }
+    if (ally) { useSupport(m, u, ally); action.support.healed = ally.hp - action.support.hpBefore; action.support.type = u.support.type; }
+    if (scroll) action.collect = { decoy: scroll.decoy };
+    m.lastAction = action;
     if (scroll) {
       scroll.collected = true;
       if (scroll.decoy) m.log.push(`${who(seat)}: ${u.name} collects the scroll at #${r},${c}#... it's a decoy!`);
@@ -334,7 +376,7 @@ function resolveCombat(m, u, foe) {
   u.hp = res.attacker.hpAfter; u.cd = res.attacker.cdAfter; u.subUsed = res.attacker.subUsed;
   foe.hp = res.defender.hpAfter; foe.cd = res.defender.cdAfter; foe.subUsed = res.defender.subUsed;
   for (const [x, side] of [[u, res.attacker], [foe, res.defender]]) {
-    if (side.rage) { x.perm = { atk: 5, spd: 5 }; m.log.push(`${x.name}: Never Give Up! Atk/Spd +5 for the rest of the match.`); }
+    if (side.rage) { x.perm = { atk: 3, spd: 5 }; m.log.push(`${x.name}: Never Give Up! Atk +3, Spd +5 for the rest of the match.`); }
   }
   afterCombatTechniques(m, u, foe, res);
   for (const x of [foe, u]) {
@@ -439,7 +481,7 @@ function startOfTurnLeaderSkills(m) {
     const leader = m.units.find(u => u.seat === seat && u.leader);
     const cell = alive(m, seat);
     if (skill === 'will-of-fire') {
-      for (const u of cell) if (distance(u, leader) <= 2) for (const k of ['atk', 'spd', 'def', 'res']) u.buffs[k] = Math.max(u.buffs[k] || 0, 4);
+      for (const u of cell) if (distance(u, leader) <= 2) for (const k of ['atk', 'spd', 'def', 'res']) u.buffs[k] = Math.max(u.buffs[k] || 0, 3);
       m.log.push(`@${seat}: Will of Fire strengthens ${leader.name}'s cell.`);
     } else if (skill === 'body-flicker') {
       for (const u of cell) if (u !== leader && distance(u, leader) === 1) u.moveBonus = 1;
@@ -482,9 +524,14 @@ export function matchView(m, seat) {
   const setup = m.phase === 'setup'
     ? { hidden: m.hidden, hideable: hideableTiles(m, seat), rules: RULES }
     : null;
+  const formation = m.phase === 'formation'
+    ? { formed: m.formed, tiles: Object.fromEntries(m.units.filter(u => u.seat === seat).map(u => [u.uid, deployTiles(m, seat, u)])) }
+    : null;
+  // Before the battle, each side only sees its own cell on the board.
+  const visibleUnits = m.phase === 'formation' || m.phase === 'setup' ? m.units.filter(u => u.seat === seat) : m.units;
   // Every living unit's move tiles and threat range (for range previews and the danger zone).
   const reach = {};
-  for (const u of m.units.filter(x => x.hp > 0)) {
+  for (const u of visibleUnits.filter(x => x.hp > 0)) {
     const moves = [...movesFor(m, u).keys()];
     reach[u.uid] = { moves, threat: [...attackTiles(m.map, moves, u.range)] };
   }
@@ -519,7 +566,7 @@ export function matchView(m, seat) {
   }
   return {
     phase: m.phase, map: m.map, turn: m.turn, maxTurns: m.maxTurns,
-    activeSeat: m.activeSeat, units: m.units, options, reach, lastCombat: m.lastCombat || null,
+    activeSeat: m.activeSeat, units: visibleUnits, options, reach, formation, lastAction: m.lastAction || null, lastCombat: m.lastCombat || null,
     intel: { own: ownIntel, enemy: enemyIntel }, setup, searched: m.searched[seat],
     leaderSkills: [0, 1].map(s => ({ picked: m.leaderSkillPicked[s], active: activeLeaderSkill(m, s), cancelled: !m.leaderSkill[s] })),
     canFeint: canFeint(m, seat) && m.activeSeat === seat,

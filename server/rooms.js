@@ -116,7 +116,8 @@ export class RoomManager {
   cpuIntent(room) {
     if (!room.cpu || room.status !== 'playing') return null;
     const m = room.match;
-    if (m.phase === 'setup' ? m.hidden[room.cpu.seat] : m.activeSeat !== room.cpu.seat) return null;
+    const cs = room.cpu.seat;
+    if (m.phase === 'formation' ? m.formed[cs] : m.phase === 'setup' ? m.hidden[cs] : m.activeSeat !== cs) return null;
     return room.cpu.decideMatch(room.match);
   }
 

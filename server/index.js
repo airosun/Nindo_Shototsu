@@ -47,7 +47,7 @@ function broadcast(room) {
   }
 }
 
-const CPU_DELAY_MS = 900;
+const CPU_DELAY_MS = 1200; // the client also queues states, so animations never overlap
 /** Plays the CPU's battle moves one at a time with a short pause, so players can follow them. */
 function scheduleCpu(room) {
   if (room.cpuTimer || !rooms.cpuIntent(room)) return;

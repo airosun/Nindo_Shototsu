@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { formAll } from './helpers.js';
 import assert from 'node:assert/strict';
 import { simulate } from '../engine/combat.js';
 import { createMatch, applyIntent, randomPlacement, ROSTER_LIST, legalMoves } from '../engine/match.js';
@@ -7,6 +8,7 @@ const base = o => ({ name: 'X', hp: 40, maxHp: 40, atk: 40, spd: 30, def: 10, re
 const T = (type, extra = {}) => ({ technique: { name: type, type, ...extra } });
 function battle(cells, firstSeat = 0) {
   const m = createMatch({ cells, leaderSkills: ['will-of-fire', 'barrier-team'], firstSeat });
+  formAll(m);
   for (const s of [0, 1]) applyIntent(m, s, { type: 'hideIntel', scrolls: randomPlacement(m, s) });
   return m;
 }
@@ -72,6 +74,6 @@ test('Shadow Stitching binds, Great Wind Gust pushes, Poison Puppetry ticks next
   sakura.hp = 20;
   const hpBefore = sasuke.hp;
   while (m.turn === 1 && m.phase === 'battle') applyIntent(m, m.activeSeat, { type: 'endAction' });
-  if (hpBefore > 0) assert.equal(sasuke.hp, Math.max(1, hpBefore - 7));
-  assert.equal(sakura.hp, 28);
+  if (hpBefore > 0) assert.equal(sasuke.hp, Math.max(1, hpBefore - 5));
+  assert.equal(sakura.hp, 25);
 });

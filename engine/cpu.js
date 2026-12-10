@@ -3,7 +3,7 @@
 // the Cell Leader), collects revealed enemy scrolls, searches the enemy Intel zone, guards its own
 // revealed scrolls, and avoids lethal danger. It only uses what its own seat can see: it never
 // knows where hidden enemy scrolls are or which revealed ones are decoys.
-import { legalMoves, randomPlacement, hideableTiles, ROSTER_LIST, LEADER_SKILLS } from './match.js';
+import { legalMoves, randomPlacement, hideableTiles, ROSTER_LIST, LEADER_SKILLS, deployTiles, formationProblem } from './match.js';
 import { rowFromBack, isFrontLine } from './grid.js';
 import { simulate, distance, hitDamage } from './combat.js';
 import { reachable, attackTiles, key } from './grid.js';
@@ -80,6 +80,33 @@ export function scoreMove(match, intent, threatCache = new Map(), ctx = intelCon
 }
 
 /**
+ * Formation: close-range shinobi on the front deployment row, ranged ones and the leader
+ * behind them, spread toward the middle columns.
+ */
+export function planFormation(match, seat, rng = Math.random) {
+  const cell = match.units.filter(u => u.seat === seat);
+  const order = [...cell].sort((a, b) => (a.range - b.range) || (a.leader - b.leader));
+  for (let tries = 0; tries < 200; tries++) {
+    const taken = new Set();
+    const positions = {};
+    for (const u of order) {
+      const front = u.range === 1 && !u.leader;
+      const tiles = deployTiles(match, seat, u).map(k => k.split(',').map(Number)).filter(([r, c]) => !taken.has(`${r},${c}`));
+      tiles.sort((a, b) => {
+        const rowA = rowFromBack(a[0], seat, match.map.rows), rowB = rowFromBack(b[0], seat, match.map.rows);
+        const pref = (row, c) => (front ? -row : row) * 10 + Math.abs(c - 3.5) + rng() * 3;
+        return pref(rowA, a[1]) - pref(rowB, b[1]);
+      });
+      const [r, c] = tiles[0];
+      taken.add(`${r},${c}`);
+      positions[u.uid] = [r, c];
+    }
+    if (!formationProblem(match, seat, positions)) return positions;
+  }
+  return Object.fromEntries(cell.map(u => [u.uid, [u.r, u.c]]));
+}
+
+/**
  * Hiding plan: tries random legal placements and keeps the one that tucks real scrolls deep
  * (beyond the one the front line requires) and puts the decoy somewhere tempting up front.
  */
@@ -123,6 +150,7 @@ export function createCpu(seat, rng = Math.random) {
     },
     /** Battle decisions from the full match (the server's copy); returns an intent or null. */
     decideMatch(match) {
+      if (match.phase === 'formation') return match.formed[seat] ? null : { type: 'formation', positions: planFormation(match, seat, rng) };
       if (match.phase === 'setup') return match.hidden[seat] ? null : { type: 'hideIntel', scrolls: planHiding(match, seat, rng) };
       if (legalMoves(match, seat).some(o => o.type === 'feint')) return { type: 'feint' };
       const options = legalMoves(match, seat).filter(o => o.type === 'move');

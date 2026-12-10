@@ -1,5 +1,6 @@
 // Nindō Shōtotsu client. A view of the server's state: it sends intents and draws what comes back.
 /* global io */
+import { ICON, TERRAIN_ART, tagIcons } from './icons.js';
 const socket = io();
 const app = document.getElementById('app');
 const NAME_KEY = 'ns:name';
@@ -10,11 +11,11 @@ let error = '';
 
 const TERRAIN = {
   '.': { cls: 'open', glyph: '' },
-  F: { cls: 'forest', glyph: '🌲' },
-  W: { cls: 'water', glyph: '〰' },
-  C: { cls: 'cliff', glyph: '⛰' },
-  G: { cls: 'grass', glyph: '🌾' },
-  R: { cls: 'ruins', glyph: '🧱' },
+  F: { cls: 'forest', glyph: '' },
+  W: { cls: 'water', glyph: '' },
+  C: { cls: 'cliff', glyph: '' },
+  G: { cls: 'grass', glyph: '' },
+  R: { cls: 'ruins', glyph: '' },
 };
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -29,17 +30,43 @@ socket.on('connect', () => {
 });
 socket.on('room:joined', ({ code, token }) => saveSession({ code, token }));
 socket.on('room:gone', () => { saveSession(null); view = null; render(); });
+// Incoming states queue up so each action can play out (move, then strikes) before the next one.
+const stateQueue = [];
+let animating = false;
+let anim = null; // { pos: { uid: [r, c] }, hp: { uid: n } } while an action is being shown
+let lastSeq = 0;
+window.nsBusy = () => animating; // used by browser tests to wait for animations
 socket.on('room:state', v => {
   if (view?.status === 'over' && v.status === 'waiting') draft = null;
-  view = v; error = ''; render();
+  stateQueue.push(v);
+  if (!animating) drainStates();
 });
+async function drainStates() {
+  animating = true;
+  while (stateQueue.length) {
+    const v = stateQueue.shift();
+    const a = v.match?.lastAction;
+    const prev = view;
+    if (a && a.seq > lastSeq && prev?.match && prev.match.phase === 'battle' && !replay) {
+      lastSeq = a.seq;
+      view = v; error = '';
+      try { await animateAction(a); } catch (e) { console.warn(e); }
+    } else {
+      if (a) lastSeq = Math.max(lastSeq, a.seq);
+      view = v; error = '';
+    }
+    anim = null;
+    render();
+  }
+  animating = false;
+}
 socket.on('error:msg', msg => { error = msg; render(); toast(msg); });
 socket.on('replay:data', data => { replay = { ...data, i: 0, playing: false }; render(); });
 
 function act(intent) { socket.emit('room:act', intent); }
 
 function leave() {
-  replay = null; clearInterval(replayTimer);
+  replay = null; clearInterval(replayTimer); formDraft = null; formSel = null;
   socket.emit('room:leave');
   saveSession(null);
   view = null;
@@ -99,8 +126,6 @@ let draft = null;       // { cell: [ids], leaderSkill }
 let peek = null;        // shinobi id shown in the kit panel
 const loadTeam = () => { try { return JSON.parse(localStorage.getItem(TEAM_KEY)); } catch { return null; } };
 const saveTeam = t => { try { localStorage.setItem(TEAM_KEY, JSON.stringify(t)); } catch {} };
-const MOVE_ICON = { standard: '🚶', swift: '💨', aerial: '🪽', heavy: '🛡️' };
-const NATURE_ICON = { fire: '🔥', wind: '🌪️', lightning: '⚡', earth: '🪨', water: '💧', none: '·' };
 
 function kitHtml(s, live) {
   const line = (label, k) => k ? `<div class="kit"><span class="slot">${label}</span><b>${esc(k.name)}</b>${live && label === 'Ultimate' ? ` <span class="cd ${live.cd === 0 ? 'ready' : ''}">${live.cd === 0 ? 'Ready' : `in ${live.cd}`}</span>` : ''}<div class="small muted">${esc(k.desc)}</div></div>` : '';
@@ -138,10 +163,10 @@ function renderLobby() {
         <h3>Your cell (${draft.cell.length}/4)</h3>
         <div class="cell">${[0, 1, 2, 3].map(i => {
           const s = byId[draft.cell[i]];
-          return s ? `<button class="cellslot" data-slot="${i}"><img src="sprites/${esc(s.sprite)}" alt=""><span>${i === 0 ? '★ ' : ''}${esc(s.name)}</span></button>`
-                   : `<div class="cellslot empty">${i === 0 ? '★ Leader' : 'Empty'}</div>`;
+          return s ? `<button class="cellslot" data-slot="${i}"><img src="sprites/${esc(s.sprite)}" alt=""><span>${i === 0 ? ICON.leader : ''}${esc(s.name)}</span></button>`
+                   : `<div class="cellslot empty">${i === 0 ? `${ICON.leader} Leader` : 'Empty'}</div>`;
         }).join('')}</div>
-        <p class="small muted">The first slot is your Cell Leader (★, worth 2 KO points). Tap a picked shinobi to make it the leader; tap it again in the list to remove it.</p>
+        <p class="small muted">The first slot is your Cell Leader (${ICON.leader} worth 2 KO points). Tap a picked shinobi to make it the leader; tap it again in the list to remove it.</p>
         <label class="small muted">Leader Skill</label>
         <select id="lskill">${view.leaderSkillList.map(l => `<option value="${l.id}" ${l.id === draft.leaderSkill ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>
         <div class="small muted" style="margin-top:6px">${esc(ls?.desc)}</div>
@@ -150,7 +175,7 @@ function renderLobby() {
         <button class="rcard ${draft.cell.includes(s.id) ? 'picked' : ''} ${peek === s.id ? 'peek' : ''}" data-id="${s.id}">
           <img src="sprites/${esc(s.sprite)}" alt="">
           <b>${esc(s.name)}</b>
-          <span class="tags">${MOVE_ICON[s.moveType]} ${s.range === 1 ? '⚔️1' : '🎯2'} ${NATURE_ICON[s.nature]}</span>
+          <span class="tags">${tagIcons(s)}</span>
         </button>`).join('')}</div>
       ${p ? `<div class="card info-kit"><div class="row"><img class="face" src="sprites/${esc(p.sprite)}" alt=""><div><b>${esc(p.name)}</b>
           <div class="small muted">${MOVE_NAMES[p.moveType]} (Move ${p.moveType === 'swift' ? 3 : p.moveType === 'heavy' ? 1 : 2}) · Range ${p.range} · ${STYLE[p.style]} · ${NATURE[p.nature]}</div>
@@ -252,7 +277,7 @@ function boardTiles(m, decorate) {
     else if (mine <= 4) cls.push('zone-intel-own');
     if (mine === 4) cls.push('front');
     const extra = decorate(r, c, k, cls) || '';
-    return `<div class="${cls.join(' ')}" data-k="${k}"><span class="glyph">${t.glyph}</span>${extra}</div>`;
+    return `<div class="${cls.join(' ')}" data-k="${k}">${TERRAIN_ART[m.map.tiles[r][c]]}${extra}</div>`;
   }).join('')).join('');
 }
 
@@ -266,8 +291,8 @@ function renderSetup() {
     const p = plan.find(x => x.r === r && x.c === c);
     if (!done && hideable.has(k)) cls.push('hideable');
     const u = unitAt.get(k);
-    let html = u ? `<div class="unit ${u.seat === view.you ? 'own' : 'enemy'}"><img src="sprites/${esc(u.sprite)}" alt="${esc(u.name)}" draggable="false">${u.leader ? '<span class="crown">★</span>' : ''}</div>` : '';
-    if (p) html += `<span class="scroll own ${p.decoy ? 'decoy' : ''}">📜${p.decoy ? '<i>D</i>' : ''}</span>`;
+    let html = u ? `<div class="unit ${u.seat === view.you ? 'own' : 'enemy'}"><img src="sprites/${esc(u.sprite)}" alt="${esc(u.name)}" draggable="false">${u.leader ? `<span class="crown">${ICON.leader}</span>` : ''}</div>` : '';
+    if (p) html += `<span class="scroll own ${p.decoy ? 'decoy' : ''}">${ICON.scroll}${p.decoy ? '<i>D</i>' : ''}</span>`;
     return html;
   });
   const real = plan.filter(x => !x.decoy).length, decoys = plan.filter(x => x.decoy).length;
@@ -317,6 +342,7 @@ function renderSetup() {
 function renderMatch() {
   const m = view.match;
   if (replay) return renderReplay();
+  if (m.phase === 'formation') return renderFormation();
   if (m.phase === 'setup') return renderSetup();
   plan = [];
   const myPhase = m.phase === 'battle' && m.activeSeat === view.you;
@@ -328,7 +354,12 @@ function renderMatch() {
   const order = flip ? [...rows].reverse() : rows;
   const colOrder = flip ? [...cols].reverse() : cols;
   const fromBack = (r, seat) => (seat === 0 ? m.map.rows - 1 - r : r);
-  const unitAt = new Map(m.units.filter(u => u.hp > 0).map(u => [`${u.r},${u.c}`, u]));
+  // During an animation, show units where they stood and with the HP they had before the action.
+  const shown = m.units.map(u => {
+    const pos = anim?.pos?.[u.uid], hp = anim?.hp?.[u.uid];
+    return pos || hp !== undefined ? { ...u, ...(pos ? { r: pos[0], c: pos[1] } : {}), ...(hp !== undefined ? { hp } : {}) } : u;
+  });
+  const unitAt = new Map(shown.filter(u => u.hp > 0).map(u => [`${u.r},${u.c}`, u]));
   const opt = selected ? m.options[selected] : null;
   // Range preview: the selected shinobi, or else whichever unit is being inspected.
   const previewUid = selected || inspect;
@@ -362,9 +393,9 @@ function renderMatch() {
     const ownScroll = m.intel.own.find(x => x.r === r && x.c === c);
     const foeScroll = m.intel.enemy.find(x => x.r === r && x.c === c);
     const scroll = ownScroll
-      ? `<span class="scroll own ${ownScroll.decoy ? 'decoy' : ''} ${ownScroll.collected ? 'gone' : ''} ${ownScroll.revealed ? 'exposed' : ''}" title="${ownScroll.decoy ? 'Your decoy' : 'Your Intel'}${ownScroll.revealed ? ' (revealed)' : ''}">📜${ownScroll.decoy ? '<i>D</i>' : ''}</span>`
+      ? `<span class="scroll own ${ownScroll.decoy ? 'decoy' : ''} ${ownScroll.collected ? 'gone' : ''} ${ownScroll.revealed ? 'exposed' : ''}" title="${ownScroll.decoy ? 'Your decoy' : 'Your Intel'}${ownScroll.revealed ? ' (revealed)' : ''}">${ICON.scroll}${ownScroll.decoy ? '<i>D</i>' : ''}</span>`
       : foeScroll
-        ? `<span class="scroll enemy ${foeScroll.collected ? 'gone' : ''}" title="Enemy scroll">📜${foeScroll.collected && foeScroll.decoy ? '<i>D</i>' : ''}</span>`
+        ? `<span class="scroll enemy ${foeScroll.collected ? 'gone' : ''}" title="Enemy scroll">${ICON.scroll}${foeScroll.collected && foeScroll.decoy ? '<i>D</i>' : ''}</span>`
         : '';
     let u = unitAt.get(k);
     if (selected && target) {
@@ -374,10 +405,11 @@ function renderMatch() {
     }
     const unit = u ? `<div class="unit ${u.seat === view.you ? 'own' : 'enemy'} ${u.acted ? 'acted' : ''} ${u.uid === selected ? 'sel' : ''} ${targetable.has(u.uid) ? 'targetable' : ''} ${supportable.has(u.uid) ? 'supportable' : ''} ${u.uid === attackTarget || u.uid === supportTarget ? 'aimed' : ''}" data-uid="${u.uid}">
         <img src="sprites/${esc(u.sprite)}" alt="${esc(u.name)}" draggable="false">
-        ${u.leader ? '<span class="crown" title="Cell Leader">★</span>' : ''}
+        ${u.leader ? `<span class="crown" title="Cell Leader">${ICON.leader}</span>` : ''}
         <span class="hpbar"><i style="width:${Math.round((u.hp / u.maxHp) * 100)}%"></i></span>
+        <span class="status">${u.bound ? ICON.bound : ''}${u.poison ? ICON.poison : ''}${Object.keys(u.debuffs || {}).length ? ICON.debuff : ''}${Object.keys(u.buffs || {}).length ? ICON.buff : ''}</span>
       </div>` : '';
-    return `<div class="${cls.join(' ')}" data-k="${k}"><span class="glyph">${t.glyph}</span>${scroll}${unit}</div>`;
+    return `<div class="${cls.join(' ')}" data-k="${k}">${TERRAIN_ART[m.map.tiles[r][c]]}${searchedSet.has(k) && cls.includes('searched') ? `<span class="searchmark">${ICON.check}</span>` : ''}${scroll}${unit}</div>`;
   }).join('')).join('');
 
   const opp = view.seats[1 - view.you];
@@ -435,36 +467,21 @@ function renderMatch() {
         <button class="pill toggle ${showDanger ? 'on' : ''}" id="danger">Danger zone</button>
         ${(() => { const L = id => view.leaderSkillList.find(l => l.id === id)?.name || '—'; const me2 = m.leaderSkills[view.you], op = m.leaderSkills[1 - view.you];
           const fmt2 = x => `${esc(L(x.picked))}${x.cancelled ? ' (cancelled)' : !x.active ? ' (leader down)' : ''}`;
-          return `<span class="pill small" title="Leader Skills">★ ${fmt2(me2)} · vs ${fmt2(op)}</span>`; })()}
+          return `<span class="pill small" title="Leader Skills">${ICON.leader} ${fmt2(me2)} · vs ${fmt2(op)}</span>`; })()}
       </div>
       <div class="actionbar">${bar}</div>
       <div class="board">${tiles}</div>
       ${info ? `<div class="card info"><img src="sprites/${esc(info.sprite)}" alt="">
-        <div><b>${esc(info.name)}</b>${info.leader ? ' <span class="muted small">★ Cell Leader</span>' : ''}
+        <div><b>${esc(info.name)}</b>${info.leader ? ` <span class="muted small">${ICON.leader} Cell Leader</span>` : ''}
         <div class="small muted">${info.seat === view.you ? 'Your cell' : 'Enemy cell'} · ${MOVE_NAMES[info.moveType]} (Move ${info.move}) · Range ${info.range} · ${STYLE[info.style]} · ${NATURE[info.nature]}${info.acted ? ' · Done this turn' : ''}</div>
         <div class="stats"><span>HP <b>${info.hp}</b>/${info.maxHp}</span>${['atk', 'spd', 'def', 'res'].map(k => `<span>${k[0].toUpperCase() + k.slice(1)} <b>${info[k]}</b>${info.buffs?.[k] ? `<i class="buff">+${info.buffs[k]}</i>` : ''}</span>`).join('')}</div>
+        ${[u => u.bound && 'Bound: can\'t move on its next action', u => u.poison && `Poisoned: ${u.poison} damage next turn`, u => Object.keys(u.debuffs || {}).length && `Weakened: Atk ${u.debuffs.atk} until it acts`, u => u.perm?.atk && 'Never Give Up: Atk +3, Spd +5'].map(f => f(info)).filter(Boolean).map(t => `<div class="small warnline">${esc(t)}</div>`).join('')}
         <details class="kitbox"><summary class="small">Kit</summary>${kitHtml(info, info)}</details></div></div>` : ''}
       ${m.phase !== 'over' && opp && !opp.connected && !opp.isCpu ? `<div class="card banner">${esc(opp.name)} disconnected. The match is saved; they can rejoin from the same browser.</div>` : ''}
       ${m.phase !== 'over' ? `<button class="ghost small surrender ${confirmSurrender ? 'armed' : ''}" id="surrender">${confirmSurrender ? 'Tap again to surrender' : 'Surrender'}</button>` : ''}
       <ul class="log card ${showFullLog ? 'full' : ''}">${lastLog}<li class="logtoggle"><button class="ghost small" id="fulllog">${showFullLog ? 'Show less' : 'Full log'}</button></li></ul>
     </div></div>`;
 
-  if (m.lastCombat && m.lastCombat.seq !== seenCombat) {
-    seenCombat = m.lastCombat.seq;
-    const total = by => m.lastCombat.strikes.filter(x => x.by === by).reduce((n, x) => n + x.dmg, 0);
-    const pop = (uid, n) => {
-      const unitEl = app.querySelector(`.unit[data-uid="${uid}"]`);
-      const tile = unitEl?.parentElement || null;
-      if (!tile) return;
-      unitEl.classList.add('hit');
-      const el = document.createElement('span');
-      el.className = 'popdmg';
-      el.textContent = `-${n}`;
-      tile.appendChild(el);
-    };
-    pop(m.lastCombat.defender, total('a'));
-    if (m.lastCombat.strikes.some(x => x.by === 'd')) pop(m.lastCombat.attacker, total('d'));
-  }
   document.getElementById('leave').onclick = leave;
   document.getElementById('leave2')?.addEventListener('click', leave);
   document.getElementById('end')?.addEventListener('click', () => act({ type: 'endAction' }));
@@ -499,6 +516,7 @@ function renderMatch() {
     selected = null; target = null;
   });
   app.querySelector('.board').onclick = e => {
+    if (anim) return;
     const tile = e.target.closest('.tile');
     if (!tile) return;
     const k = tile.dataset.k;
@@ -534,6 +552,146 @@ function renderMatch() {
   };
 }
 
+// ---------- formation ----------
+let formDraft = null;  // { uid: [r, c] }
+let formSel = null;
+function renderFormation() {
+  const m = view.match;
+  const mine = m.units.filter(u => u.seat === view.you);
+  const done = m.formation.formed[view.you];
+  if (!formDraft || done) formDraft = Object.fromEntries(mine.map(u => [u.uid, [u.r, u.c]]));
+  const at = new Map(mine.map(u => [formDraft[u.uid].join(','), u]));
+  const allowed = new Set(formSel ? m.formation.tiles[formSel] : []);
+  const deploy = new Set(Object.values(m.formation.tiles).flat());
+  const tiles = boardTiles(m, (r, c, k, cls) => {
+    if (!done && deploy.has(k)) cls.push('hideable');
+    if (formSel && allowed.has(k)) cls.push('can-move');
+    const u = at.get(k);
+    return u ? `<div class="unit own ${u.uid === formSel ? 'sel' : ''}" data-uid="${u.uid}"><img src="sprites/${esc(u.sprite)}" alt="${esc(u.name)}" draggable="false">${u.leader ? `<span class="crown">${ICON.leader}</span>` : ''}</div>` : '';
+  });
+  const opp = view.seats[1 - view.you];
+  const sel = formSel && mine.find(u => u.uid === formSel);
+  app.innerHTML = `
+    ${topbar('<button class="ghost" id="leave">Leave</button>')}
+    <div class="wrap"><div class="match">
+      <h2>Set your formation</h2>
+      ${done ? `<div class="phase own">Formation set. Waiting for ${esc(opp?.name)}…</div>`
+        : `<p class="muted small note">${sel ? `Tap a blue tile for ${esc(sel.name)} (tapping a teammate swaps them).` : 'Tap a shinobi, then a tile in your back 2 rows. Your opponent can\'t see your formation until the battle starts.'}</p>`}
+      <div class="board">${tiles}</div>
+      ${done ? '' : `<div class="actionbar"><button class="ghost" id="freset">Reset</button><button class="primary" id="fdone">Confirm formation</button></div>`}
+      <div class="err">${esc(error)}</div>
+    </div></div>`;
+  document.getElementById('leave').onclick = leave;
+  if (done) return;
+  document.getElementById('freset').onclick = () => { formDraft = null; formSel = null; render(); };
+  document.getElementById('fdone').onclick = () => { formSel = null; act({ type: 'formation', positions: formDraft }); };
+  app.querySelector('.board').onclick = e => {
+    const tile = e.target.closest('.tile');
+    if (!tile) return;
+    const k = tile.dataset.k;
+    const there = at.get(k);
+    if (formSel && there && there.uid !== formSel) {
+      // Swap two teammates if each can stand on the other's tile.
+      const a = formDraft[formSel], b = formDraft[there.uid];
+      if (m.formation.tiles[formSel].includes(b.join(',')) && m.formation.tiles[there.uid].includes(a.join(','))) {
+        formDraft[formSel] = b; formDraft[there.uid] = a; formSel = null;
+      } else { toast("They can't swap: one of them can't stand on the other's tile."); formSel = there.uid; }
+    } else if (formSel && allowed.has(k) && !there) {
+      formDraft[formSel] = k.split(',').map(Number); formSel = null;
+    } else formSel = there ? (there.uid === formSel ? null : there.uid) : null;
+    render();
+  };
+}
+
+// ---------- action animation ----------
+const sleep = ms => new Promise(res => setTimeout(res, ms));
+const MOVE_MS = 320, STRIKE_MS = 560;
+function tileEl(r, c) { return app.querySelector(`.tile[data-k="${r},${c}"]`); }
+function unitEl(uid) { return app.querySelector(`.unit[data-uid="${uid}"]`); }
+
+/** Floating text over a unit (damage, heals, labels), placed on the board so tiles don't clip it. */
+function popAt(el, text, kind = 'dmg') {
+  const board = app.querySelector('.board');
+  if (!board || !el) return;
+  const b = board.getBoundingClientRect(), r = el.getBoundingClientRect();
+  const p = document.createElement('span');
+  p.className = `pop ${kind}`;
+  p.textContent = text;
+  p.style.left = `${r.left - b.left + r.width / 2}px`;
+  p.style.top = `${r.top - b.top + r.height * 0.25}px`;
+  board.appendChild(p);
+  setTimeout(() => p.remove(), 1300);
+}
+
+async function animateAction(a) {
+  const m = view.match;
+  const pos = { [a.uid]: a.from };
+  const hp = {};
+  if (a.combat) {
+    hp[a.combat.attacker] = a.combat.hpBefore.a;
+    hp[a.combat.defender] = a.combat.hpBefore.d;
+    pos[a.combat.defender] = a.combat.from;
+  }
+  if (a.support) { hp[a.support.target] = a.support.hpBefore; pos[a.support.target] = a.support.from; }
+  anim = { pos, hp };
+  renderMatch();
+  const actor = unitEl(a.uid);
+  // 1. Movement.
+  let base = '';
+  if (actor && (a.from[0] !== a.to[0] || a.from[1] !== a.to[1])) {
+    const from = tileEl(...a.from).getBoundingClientRect(), to = tileEl(...a.to).getBoundingClientRect();
+    base = `translate(${to.left - from.left}px, ${to.top - from.top}px)`;
+    actor.style.zIndex = 30;
+    actor.style.transition = `transform ${MOVE_MS}ms ease-in-out`;
+    requestAnimationFrame(() => { actor.style.transform = base; });
+    await sleep(MOVE_MS + 60);
+  }
+  // 2. Strikes, one at a time, with the damage popping up over whoever was hit.
+  if (a.combat) {
+    const run = { [a.combat.attacker]: a.combat.hpBefore.a, [a.combat.defender]: a.combat.hpBefore.d };
+    const unitOf = uid => m.units.find(u => u.uid === uid);
+    for (const st of a.combat.strikes) {
+      const byUid = st.by === 'a' ? a.combat.attacker : a.combat.defender;
+      const toUid = st.by === 'a' ? a.combat.defender : a.combat.attacker;
+      const byEl = unitEl(byUid), toEl = unitEl(toUid);
+      if (byEl && toEl) {
+        const br = byEl.getBoundingClientRect(), tr = toEl.getBoundingClientRect();
+        const lunge = `translate(${(tr.left - br.left) * 0.3}px, ${(tr.top - br.top) * 0.3}px)`;
+        const keep = byUid === a.uid ? base : '';
+        byEl.style.transition = 'transform 140ms ease-out';
+        byEl.style.zIndex = 30;
+        byEl.style.transform = `${keep} ${lunge}`;
+        await sleep(140);
+        byEl.style.transform = keep;
+      }
+      if (st.ult) popAt(byEl, `${st.ult}!`, 'ult');
+      run[toUid] = Math.max(0, run[toUid] - st.dmg);
+      const target = unitOf(toUid);
+      if (toEl) {
+        toEl.classList.remove('hit'); void toEl.offsetWidth; toEl.classList.add('hit');
+        const bar = toEl.querySelector('.hpbar i');
+        if (bar && target) bar.style.width = `${Math.round((run[toUid] / target.maxHp) * 100)}%`;
+      }
+      popAt(toEl, st.negated ? 'Negated' : `-${st.dmg}`, st.negated ? 'info' : 'dmg');
+      if (st.guarded) setTimeout(() => popAt(toEl, `${st.guarded}!`, 'ult'), 160);
+      if (st.substituted) setTimeout(() => popAt(toEl, 'Survived!', 'info'), 160);
+      await sleep(STRIKE_MS);
+    }
+    for (const uid of a.combat.ko || []) {
+      const el = unitEl(uid);
+      if (el) { popAt(el, 'KO', 'ko'); el.classList.add('ko'); }
+    }
+    if ((a.combat.ko || []).length) await sleep(520);
+  }
+  if (a.support) {
+    const el = unitEl(a.support.target);
+    if (a.support.type === 'heal') popAt(el, `+${a.support.healed}`, 'heal');
+    else if (a.support.type === 'rally') popAt(el, 'Atk/Spd up', 'heal');
+    await sleep(STRIKE_MS);
+  }
+  if (a.collect) { popAt(actor, a.collect.decoy ? 'Decoy!' : 'Intel +1', a.collect.decoy ? 'info' : 'ult'); await sleep(STRIKE_MS); }
+}
+
 // ---------- replay viewer ----------
 let replayTimer = null;
 function renderReplay() {
@@ -545,9 +703,9 @@ function renderReplay() {
     let html = '';
     for (const seat of [0, 1]) {
       const x = f.intel[seat].find(s => s.r === r && s.c === c);
-      if (x) html += `<span class="scroll ${seat === view.you ? 'own' : 'enemy'} ${x.collected ? 'gone' : ''}">📜${x.decoy ? '<i>D</i>' : ''}</span>`;
+      if (x) html += `<span class="scroll ${seat === view.you ? 'own' : 'enemy'} ${x.collected ? 'gone' : ''}">${ICON.scroll}${x.decoy ? '<i>D</i>' : ''}</span>`;
     }
-    if (u) html += `<div class="unit ${u.seat === view.you ? 'own' : 'enemy'}"><img src="sprites/${esc(u.sprite)}" alt="${esc(u.name)}">${u.leader ? '<span class="crown">★</span>' : ''}
+    if (u) html += `<div class="unit ${u.seat === view.you ? 'own' : 'enemy'}"><img src="sprites/${esc(u.sprite)}" alt="${esc(u.name)}">${u.leader ? `<span class="crown">${ICON.leader}</span>` : ''}
       <span class="hpbar"><i style="width:${Math.round((u.hp / u.maxHp) * 100)}%"></i></span></div>`;
     return html;
   });
@@ -566,9 +724,9 @@ function renderReplay() {
       <div class="board">${tiles}</div>
       <input type="range" id="scrub" min="0" max="${R.frames.length - 1}" value="${R.i}" style="width:min(100%,520px)">
       <div class="actionbar">
-        <button id="r-first">⏮</button><button id="r-prev">◀</button>
+        <button id="r-first" aria-label="First">${ICON.first}</button><button id="r-prev" aria-label="Back">${ICON.prev}</button>
         <button class="primary" id="r-play">${R.playing ? 'Pause' : 'Play'}</button>
-        <button id="r-next">▶</button><button id="r-last">⏭</button>
+        <button id="r-next" aria-label="Forward">${ICON.next}</button><button id="r-last" aria-label="Last">${ICON.last}</button>
       </div>
       <ul class="log card">${f.log.map(l => `<li>${fmt(l)}</li>`).join('') || '<li class="muted">…</li>'}</ul>
       <p class="small muted note">Both sides' scrolls are shown; D marks a decoy.</p>
@@ -611,11 +769,11 @@ function renderHowTo() {
       <h3>Goal</h3>
       <p>Two players each lead a cell of 4 shinobi on an 8 × 10 board. Win instantly by collecting all 3 of the enemy's real Intel scrolls or by KO'ing their whole cell. After 10 turns, the side with more Intel wins, then more KO points, then whoever's Cell Leader is still standing, then the higher share of HP left.</p>
       <h3>Before the battle</h3>
-      <p>Pick 4 shinobi. The first one is your Cell Leader (★): it carries your Leader Skill and is worth 2 KO points instead of 1. Then hide 3 real scrolls and 1 decoy in your Intel zone (the 3 rows in front of your starting rows). Scrolls need a tile between them, and at least one real scroll goes on your front line.</p>
+      <p>Pick 4 shinobi. The first one is your Cell Leader (${ICON.leader}): it carries your Leader Skill and is worth 2 KO points instead of 1. Next, set your starting formation anywhere in your back 2 rows; your opponent only sees it when the battle begins. Then hide 3 real scrolls and 1 decoy in your Intel zone (the 3 rows in front of your starting rows). Scrolls need a tile between them, and at least one real scroll goes on your front line.</p>
       <h3>Turns</h3>
       <p>Players take turns acting with one shinobi at a time. A shinobi moves (blue tiles), then attacks (red), uses a support jutsu, collects a scroll or waits. End Action passes all your remaining shinobi. When both cells have acted, the next turn starts.</p>
       <h3>Combat</h3>
-      <p>Damage is Atk minus the foe's Def (Taijutsu and weapons) or Res (Ninjutsu and Genjutsu). Natures follow the loop Fire › Wind › Lightning › Earth › Water › Fire for ±20% Atk, and Wind hits Aerial units ×1.5. The defender counters if the attacker is within its range. A shinobi 5+ Spd faster strikes twice. The forecast shows the exact result before you confirm.</p>
+      <p>Damage is Atk minus the foe's Def (Taijutsu and weapons) or Res (Ninjutsu and Genjutsu); a typical hit takes about a quarter of a shinobi's HP, so most can take 3 plain hits. Natures follow the loop Fire › Wind › Lightning › Earth › Water › Fire for ±20% Atk, and Wind hits Aerial units ×1.5. The defender counters if the attacker is within its range. A shinobi 5+ Spd faster strikes twice. The forecast shows the exact result before you confirm.</p>
       <h3>Kits</h3>
       <p>Every shinobi has a Jutsu and an Ultimate, plus a unique Technique, and some have a Support, Stance or Aura. Ultimates charge by 1 for every hit dealt or taken and fire on their own.</p>
       <h3>Intel</h3>
@@ -641,7 +799,7 @@ async function renderDex() {
       <h2 style="text-align:center">Shinobi Dex</h2>
       <div class="roster">${roster.map(s => `
         <button class="rcard ${s.id === p.id ? 'peek' : ''}" data-id="${s.id}"><img src="sprites/${esc(s.sprite)}" alt=""><b>${esc(s.name)}</b>
-          <span class="tags">${MOVE_ICON[s.moveType]} ${s.range === 1 ? '⚔️1' : '🎯2'} ${NATURE_ICON[s.nature]}</span></button>`).join('')}</div>
+          <span class="tags">${tagIcons(s)}</span></button>`).join('')}</div>
       <div class="card info-kit"><div class="row"><img class="face" src="sprites/${esc(p.sprite)}" alt=""><div><b>${esc(p.name)}</b>
         <div class="small muted">${MOVE_NAMES[p.moveType]} (Move ${p.moveType === 'swift' ? 3 : p.moveType === 'heavy' ? 1 : 2}) · Range ${p.range} · ${STYLE[p.style]} · ${NATURE[p.nature]}</div>
         <div class="stats"><span>HP <b>${p.hp}</b></span><span>Atk <b>${p.atk}</b></span><span>Spd <b>${p.spd}</b></span><span>Def <b>${p.def}</b></span><span>Res <b>${p.res}</b></span></div></div></div>

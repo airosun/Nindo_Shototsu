@@ -37,6 +37,11 @@ test('rooms: create, join, both ready starts a 7-turn match; tokens stay on the 
   const { room, token } = rm.create('Naruto');
   rm.join(room.code, 'Sasuke');
   assert.throws(() => rm.join(room.code, 'Sakura'), /full/);
+  assert.throws(() => rm.act(room, 0, { type: 'ready' }), /Pick your cell/);
+  const team = { type: 'team', cell: ['naruto', 'sasuke', 'sakura', 'kakashi'], leaderSkill: 'will-of-fire' };
+  rm.act(room, 0, team);
+  rm.act(room, 1, { ...team, cell: ['gaara', 'temari', 'kankuro', 'shikamaru'], leaderSkill: 'barrier-team' });
+  assert.equal(viewFor(room, 1).seats[0].team, true, "the opponent's picks stay secret");
   rm.act(room, 0, { type: 'ready' });
   assert.equal(room.status, 'waiting');
   rm.act(room, 1, { type: 'ready' });
@@ -50,7 +55,8 @@ test('vs CPU: the CPU readies up on its own', () => {
   const rm = new RoomManager();
   const { room } = rm.create('Naruto', { vsCpu: true });
   rm.runCpu(room);
-  assert.ok(room.seats[1].isCpu && room.seats[1].ready);
+  assert.ok(room.seats[1].isCpu && room.seats[1].ready && room.seats[1].team.cell.length === 4);
+  rm.act(room, 0, { type: 'team', cell: ['naruto', 'sasuke', 'sakura', 'kakashi'], leaderSkill: 'will-of-fire' });
   rm.act(room, 0, { type: 'ready' });
   assert.equal(room.status, 'playing');
 });

@@ -1,10 +1,23 @@
-// Match state and rules. Phase 2: deployment, movement, alternating single-unit phases, End Action, turn limit.
+// Match state and rules: deployment, Intel, movement, combat, support jutsu, Leader Skills, turn limit.
 import { readFileSync } from 'node:fs';
 import { loadMap, reachable, attackTiles, key, MOVE_TYPES, zoneFor, isFrontLine, inBounds } from './grid.js';
 import { simulate, distance } from './combat.js';
 
 const ROSTER = JSON.parse(readFileSync(new URL('../data/shinobi.json', import.meta.url), 'utf8'));
 const BY_ID = new Map(ROSTER.shinobi.map(s => [s.id, s]));
+export const ROSTER_LIST = ROSTER.shinobi;
+export const LEADER_SKILLS = ROSTER.leaderSkills;
+export const DEFAULT_CELLS = ROSTER.defaultCells;
+
+/** Returns a readable problem with a team, or null if it's legal. */
+export function teamProblem(team) {
+  const cell = team?.cell;
+  if (!Array.isArray(cell) || cell.length !== 4) return 'Pick 4 shinobi.';
+  if (new Set(cell).size !== 4) return 'Each shinobi can only be picked once.';
+  if (cell.some(id => !BY_ID.has(id))) return 'Unknown shinobi in your cell.';
+  if (!LEADER_SKILLS.some(l => l.id === team.leaderSkill)) return 'Pick a Leader Skill.';
+  return null;
+}
 
 export const RULES = { maxTurns: 7, cellSize: 4, realScrolls: 3, decoys: 1 };
 
@@ -17,7 +30,7 @@ export function tileName(r, c, seat) {
   return seat === 0 ? `${COLS[c]}${10 - r}` : `${COLS[7 - c]}${r + 1}`;
 }
 
-export function createMatch({ mapId, cells = ROSTER.placeholderCells, firstSeat = Math.random() < 0.5 ? 0 : 1 } = {}) {
+export function createMatch({ mapId, cells = DEFAULT_CELLS, leaderSkills = ['will-of-fire', 'will-of-fire'], firstSeat = Math.random() < 0.5 ? 0 : 1 } = {}) {
   const map = loadMap(mapId);
   const units = [];
   cells.forEach((cell, seat) => {
@@ -31,7 +44,11 @@ export function createMatch({ mapId, cells = ROSTER.placeholderCells, firstSeat 
         moveType: s.moveType, move: MOVE_TYPES[s.moveType].move, range: s.range,
         style: s.style, nature: s.nature,
         hp: s.hp, maxHp: s.hp, atk: s.atk, spd: s.spd, def: s.def, res: s.res,
-        sensor: !!s.sensor, r, c, acted: false, leader: i === 0,
+        jutsu: s.jutsu, ultimate: s.ultimate, support: s.support || null, stance: s.stance || null,
+        technique: s.technique || null, aura: s.aura || null,
+        cd: s.ultimate.cd, subUsed: false, buffs: {}, moveBonus: 0,
+        sensor: s.technique?.type === 'sensor', senseRadius: s.technique?.type === 'sensor' ? s.technique.radius : 1,
+        r, c, acted: false, leader: i === 0,
       });
     });
   });
@@ -44,12 +61,22 @@ export function createMatch({ mapId, cells = ROSTER.placeholderCells, firstSeat 
     hidden: [false, false], // has each seat finished hiding its Intel?
     searched: [[], []], // tiles each seat has checked for enemy Intel (public: anything there would be revealed)
     score: [{ intel: 0, ko: 0 }, { intel: 0, ko: 0 }],
-    log: ['Both players are hiding their Intel.'],
+    // Matching Leader Skills cancel each other out.
+    leaderSkill: leaderSkills.map((id, seat) => (id && id !== leaderSkills[1 - seat] ? id : null)),
+    leaderSkillPicked: [...leaderSkills],
+    feintUsed: [false, false],
+    log: ['Both players are hiding their Intel.',
+      ...(leaderSkills[0] === leaderSkills[1] ? ['Both Leader Skills are the same, so they cancel out.'] : [])],
     winner: null, endReason: null,
   };
 }
 
 const alive = (m, seat) => m.units.filter(u => u.seat === seat && u.hp > 0);
+function canFeint(m, seat) {
+  if (m.phase !== 'battle' || activeLeaderSkill(m, seat) !== 'shadow-clone-feint' || m.feintUsed[seat]) return false;
+  const leader = m.units.find(u => u.seat === seat && u.leader);
+  return leader.acted;
+}
 const canAct = (m, seat) => alive(m, seat).some(u => !u.acted);
 
 // ---------- Intel ----------
@@ -90,11 +117,16 @@ export function randomPlacement(m, seat, rng = Math.random) {
   throw new Error('Could not find a legal placement.');
 }
 
-const revealRadius = u => (u.sensor ? 2 : 1);
+/** A seat's Leader Skill id while its leader is standing, else null. */
+export function activeLeaderSkill(m, seat) {
+  const leader = m.units.find(u => u.seat === seat && u.leader);
+  return leader && leader.hp > 0 ? m.leaderSkill[seat] : null;
+}
+const revealRadius = (m, u) => Math.max(u.senseRadius || 1, u.leader && activeLeaderSkill(m, u.seat) === 'sensory-network' ? 3 : 1);
 
 /** After a shinobi ends its move: reveal enemy scrolls in range and mark those tiles as searched. */
 function searchAround(m, u) {
-  const rad = revealRadius(u);
+  const rad = revealRadius(m, u);
   const seen = new Set(m.searched[u.seat]);
   for (let dr = -rad; dr <= rad; dr++) for (let dc = -rad; dc <= rad; dc++) {
     if (Math.abs(dr) + Math.abs(dc) > rad || !inBounds(m.map, u.r + dr, u.c + dc)) continue;
@@ -104,21 +136,40 @@ function searchAround(m, u) {
   for (const x of m.intel[1 - u.seat]) {
     if (x.revealed || x.collected) continue;
     if (Math.abs(x.r - u.r) + Math.abs(x.c - u.c) <= rad) {
-      x.revealed = true;
-      m.log.push(`@${u.seat}: ${u.name}${u.sensor ? ' senses' : ' finds'} a scroll at #${x.r},${x.c}#!`);
+      x.revealed = true; x.revealedTurn = m.turn;
+      m.log.push(`@${u.seat}: ${u.name}${rad > 1 ? ' senses' : ' finds'} a scroll at #${x.r},${x.c}#!`);
     }
   }
 }
 
 /** The enemy scroll a seat could collect on a tile: revealed, not yet collected. */
 function collectableAt(m, seat, r, c) {
-  return m.intel[1 - seat].find(x => x.r === r && x.c === c && x.revealed && !x.collected) || null;
+  const x = m.intel[1 - seat].find(s => s.r === r && s.c === c && s.revealed && !s.collected);
+  if (!x) return null;
+  if (activeLeaderSkill(m, 1 - seat) === 'barrier-team' && x.revealedTurn === m.turn) return null;
+  return x;
+}
+
+/** Allies a unit could use its support jutsu on from tile (r, c). */
+function supportTargets(m, u, r, c) {
+  if (!u.support) return [];
+  return alive(m, u.seat).filter(a => a.uid !== u.uid && distance({ r, c }, a) === 1 && supportUseful(m, u, a, r, c));
+}
+function supportUseful(m, u, a, r, c) {
+  if (u.support.type === 'heal') return a.hp < a.maxHp;
+  if (u.support.type === 'swap') return moveCostOk(m, a, r, c);
+  return true; // rally
+}
+function moveCostOk(m, a, r, c) {
+  const t = m.map.tiles[r][c];
+  return t !== 'R' && (a.moveType === 'aerial' || !'WC'.includes(t)) && !(a.moveType === 'swift' && t === 'G');
 }
 
 /** Every legal intent for a seat right now (used by the CPU and for validation). */
 export function legalMoves(m, seat) {
   if (m.phase !== 'battle' || m.activeSeat !== seat) return [];
   const out = [{ type: 'endAction' }];
+  if (canFeint(m, seat)) out.push({ type: 'feint' });
   for (const u of alive(m, seat)) {
     if (u.acted) continue;
     const foes = alive(m, 1 - seat);
@@ -126,6 +177,7 @@ export function legalMoves(m, seat) {
       const [r, c] = k.split(',').map(Number);
       out.push({ type: 'move', uid: u.uid, r, c });
       if (collectableAt(m, seat, r, c)) out.push({ type: 'move', uid: u.uid, r, c, collect: true });
+      for (const a of supportTargets(m, u, r, c)) out.push({ type: 'move', uid: u.uid, r, c, support: a.uid });
       for (const f of foes) if (distance({ r, c }, f) === u.range) out.push({ type: 'move', uid: u.uid, r, c, attack: f.uid });
     }
   }
@@ -167,6 +219,12 @@ export function applyIntent(m, seat, intent) {
       if (!foe || foe.seat === seat || foe.hp <= 0) throw new Error('That is not an enemy you can attack.');
       if (distance({ r, c }, foe) !== u.range) throw new Error(`${foe.name} is out of ${u.name}'s range from there.`);
     }
+    let ally = null;
+    if (intent.support) {
+      if (foe || intent.collect) throw new Error('Pick one action.');
+      ally = supportTargets(m, u, r, c).find(a => a.uid === intent.support);
+      if (!ally) throw new Error(`${u.name} can't use ${u.support?.name || 'a support jutsu'} on that ally from there.`);
+    }
     let scroll = null;
     if (intent.collect) {
       if (foe) throw new Error('Collect replaces the attack: pick one.');
@@ -177,6 +235,7 @@ export function applyIntent(m, seat, intent) {
     u.r = r; u.c = c; u.acted = true;
     if (!stayed) m.log.push(`${who(seat)}: ${u.name} moves to #${r},${c}#.`);
     if (foe) resolveCombat(m, u, foe);
+    if (ally) useSupport(m, u, ally);
     if (scroll) {
       scroll.collected = true;
       if (scroll.decoy) m.log.push(`${who(seat)}: ${u.name} collects the scroll at #${r},${c}#... it's a decoy!`);
@@ -184,7 +243,7 @@ export function applyIntent(m, seat, intent) {
         m.score[seat].intel += 1;
         m.log.push(`${who(seat)}: ${u.name} collects real Intel at #${r},${c}#! (${m.score[seat].intel}/${RULES.realScrolls})`);
       }
-    } else if (!foe && stayed) m.log.push(`${who(seat)}: ${u.name} waits.`);
+    } else if (!foe && !ally && stayed) m.log.push(`${who(seat)}: ${u.name} waits.`);
     if (u.hp > 0) searchAround(m, u);
     if (checkWipe(m)) return;
     if (m.score[seat].intel >= RULES.realScrolls) {
@@ -192,6 +251,13 @@ export function applyIntent(m, seat, intent) {
       m.log.push(`${who(seat)} collects all ${RULES.realScrolls} enemy Intel and wins!`);
       return;
     }
+  } else if (intent?.type === 'feint') {
+    if (!canFeint(m, seat)) throw new Error("Shadow Clone Feint can't be used right now.");
+    const leader = m.units.find(u => u.seat === seat && u.leader);
+    leader.acted = false;
+    m.feintUsed[seat] = true;
+    m.log.push(`${who(seat)}: Shadow Clone Feint! ${leader.name} can act again.`);
+    return; // no phase change: the same player keeps acting
   } else if (intent?.type === 'endAction') {
     for (const u of alive(m, seat)) u.acted = true;
     m.log.push(`${who(seat)} ends their action.`);
@@ -202,18 +268,50 @@ export function applyIntent(m, seat, intent) {
 }
 
 function resolveCombat(m, u, foe) {
-  const res = simulate(u, foe);
-  const parts = res.strikes.map(st => (st.by === 'a' ? `${u.name} hits for ${st.dmg}` : `${foe.name} counters for ${st.dmg}`));
+  const res = simulate(u, foe, u, m.units);
+  const parts = res.strikes.map(st => {
+    const name = st.by === 'a' ? u.name : foe.name;
+    const other = st.by === 'a' ? foe : u;
+    let line = st.by === 'a' ? `${name} hits for ${st.dmg}` : `${name} counters for ${st.dmg}`;
+    if (st.ult) line += ` (${st.ult}!)`;
+    if (st.guarded) line += ` (${other.name}'s ${st.guarded}!)`;
+    if (st.substituted) line += ` (${other.name}: ${other.technique.name}!)`;
+    return line;
+  });
   m.log.push(`@${u.seat}: ${u.name} attacks ${foe.name}. ${parts.join(', ')}.`);
-  u.hp = res.attacker.hpAfter;
-  foe.hp = res.defender.hpAfter;
+  u.hp = res.attacker.hpAfter; u.cd = res.attacker.cdAfter; u.subUsed = res.attacker.subUsed;
+  foe.hp = res.defender.hpAfter; foe.cd = res.defender.cdAfter; foe.subUsed = res.defender.subUsed;
   for (const x of [foe, u]) {
     if (x.hp > 0) continue;
     const pts = x.leader ? 2 : 1;
     m.score[1 - x.seat].ko += pts;
     m.log.push(`${x.name}${x.leader ? ' (Cell Leader)' : ''} is KO'd! @${1 - x.seat} +${pts} KO point${pts > 1 ? 's' : ''}.`);
   }
+  if (foe.hp <= 0 && u.hp > 0 && u.leader && activeLeaderSkill(m, u.seat) === 'interrogation') {
+    const hidden = m.intel[foe.seat].filter(x => !x.revealed && !x.collected);
+    if (hidden.length) {
+      const x = hidden[Math.floor(Math.random() * hidden.length)];
+      x.revealed = true; x.revealedTurn = m.turn;
+      m.log.push(`@${u.seat}: Interrogation reveals a scroll at #${x.r},${x.c}#!`);
+    }
+  }
   m.lastCombat = { attacker: u.uid, defender: foe.uid, strikes: res.strikes, seq: (m.lastCombat?.seq || 0) + 1 };
+}
+
+function useSupport(m, u, a) {
+  const sp = u.support;
+  if (sp.type === 'heal') {
+    const before = a.hp;
+    a.hp = Math.min(a.maxHp, a.hp + sp.amount);
+    m.log.push(`@${u.seat}: ${u.name} uses ${sp.name} on ${a.name} (+${a.hp - before} HP).`);
+  } else if (sp.type === 'rally') {
+    for (const [k, v] of Object.entries(sp.stats)) a.buffs[k] = Math.max(a.buffs[k] || 0, v);
+    m.log.push(`@${u.seat}: ${u.name} uses ${sp.name} on ${a.name}.`);
+  } else if (sp.type === 'swap') {
+    [u.r, u.c, a.r, a.c] = [a.r, a.c, u.r, u.c];
+    m.log.push(`@${u.seat}: ${u.name} swaps places with ${a.name}.`);
+    if (a.hp > 0) searchAround(m, a);
+  }
 }
 
 /** Instant win when a cell is wiped out. */
@@ -235,9 +333,27 @@ function advance(m) {
   // Both cells are done: end of turn.
   if (m.turn >= m.maxTurns) return finish(m, 'time');
   m.turn += 1;
-  for (const u of m.units) u.acted = false;
+  for (const u of m.units) { u.acted = false; u.buffs = {}; u.moveBonus = 0; }
   m.activeSeat = m.turn % 2 === 1 ? m.firstSeat : 1 - m.firstSeat;
   m.log.push(`Turn ${m.turn} begins.`);
+  startOfTurnLeaderSkills(m);
+}
+
+function startOfTurnLeaderSkills(m) {
+  for (const seat of [0, 1]) {
+    const skill = activeLeaderSkill(m, seat);
+    if (!skill) continue;
+    const leader = m.units.find(u => u.seat === seat && u.leader);
+    const cell = alive(m, seat);
+    if (skill === 'will-of-fire') {
+      for (const u of cell) if (distance(u, leader) <= 2) for (const k of ['atk', 'spd', 'def', 'res']) u.buffs[k] = Math.max(u.buffs[k] || 0, 4);
+      m.log.push(`@${seat}: Will of Fire strengthens ${leader.name}'s cell.`);
+    } else if (skill === 'body-flicker') {
+      for (const u of cell) if (u !== leader && distance(u, leader) === 1) u.moveBonus = 1;
+    } else if (skill === 'chakra-transfer') {
+      for (const u of cell) u.cd = Math.max(0, u.cd - 1);
+    }
+  }
 }
 
 /** Time-out ranking from the design doc: Intel, KO points, leader alive, HP left. */
@@ -290,19 +406,30 @@ export function matchView(m, seat) {
           const [r, c] = k.split(',').map(Number);
           return distance({ r, c }, f) === u.range;
         });
-        if (from.length) targets[f.uid] = { from, forecast: simulate(u, f, { r: f.r + u.range, c: f.c }) };
+        // Auras depend on where the attacker stands, so the forecast is worked out per tile.
+        if (from.length) targets[f.uid] = { from, forecasts: Object.fromEntries(from.map(k => {
+          const [r, c] = k.split(',').map(Number);
+          return [k, simulate(u, f, { r, c }, m.units)];
+        })) };
       }
       const collect = reach[u.uid].moves.filter(k => {
         const [r, c] = k.split(',').map(Number);
         return collectableAt(m, seat, r, c);
       });
-      options[u.uid] = { moves: reach[u.uid].moves, targets, collect };
+      const supports = {};
+      for (const k of reach[u.uid].moves) {
+        const [r, c] = k.split(',').map(Number);
+        for (const a of supportTargets(m, u, r, c)) (supports[a.uid] ||= []).push(k);
+      }
+      options[u.uid] = { moves: reach[u.uid].moves, targets, collect, supports };
     }
   }
   return {
     phase: m.phase, map: m.map, turn: m.turn, maxTurns: m.maxTurns,
     activeSeat: m.activeSeat, units: m.units, options, reach, lastCombat: m.lastCombat || null,
     intel: { own: ownIntel, enemy: enemyIntel }, setup, searched: m.searched[seat],
+    leaderSkills: [0, 1].map(s => ({ picked: m.leaderSkillPicked[s], active: activeLeaderSkill(m, s), cancelled: !m.leaderSkill[s] })),
+    canFeint: canFeint(m, seat) && m.activeSeat === seat,
     score: m.score, log: m.log.slice(-30), winner: m.winner, endReason: m.endReason,
   };
 }

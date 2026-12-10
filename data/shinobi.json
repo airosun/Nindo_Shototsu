@@ -1,133 +1,814 @@
 {
-  "_notes": "Placeholder cells. Stats are on a FEH-like scale. style: tai/weapon hit Def, nin/gen hit Res. nature: fire/wind/lightning/earth/water/none. moveType: standard|swift|aerial|heavy. range: 1 or 2. Kits arrive in phase 5. sensor: reveals enemy Intel within 2 tiles instead of 1.",
-  "shinobi": [
-    {
-      "id": "naruto",
-      "name": "Naruto",
-      "sprite": "naruto-shippuden-face.webp",
-      "moveType": "standard",
-      "range": 1,
-      "hp": 42,
-      "atk": 48,
-      "spd": 32,
-      "def": 28,
-      "res": 24,
-      "style": "nin",
-      "nature": "wind"
-    },
-    {
-      "id": "sasuke",
-      "name": "Sasuke",
-      "sprite": "sasuke-shippuden-face.webp",
-      "moveType": "standard",
-      "range": 1,
-      "hp": 38,
-      "atk": 50,
-      "spd": 38,
-      "def": 22,
-      "res": 26,
-      "style": "nin",
-      "nature": "lightning"
-    },
-    {
-      "id": "sakura",
-      "name": "Sakura",
-      "sprite": "sakura-shippuden-face.webp",
-      "moveType": "standard",
-      "range": 1,
-      "hp": 42,
-      "atk": 47,
-      "spd": 28,
-      "def": 32,
-      "res": 22,
-      "style": "tai",
-      "nature": "earth"
-    },
-    {
-      "id": "kakashi",
-      "name": "Kakashi",
-      "sprite": "kakashi-face.webp",
-      "moveType": "swift",
-      "range": 2,
-      "hp": 38,
-      "atk": 44,
-      "spd": 34,
-      "def": 24,
-      "res": 28,
-      "style": "nin",
-      "nature": "lightning",
-      "sensor": true
-    },
-    {
-      "id": "shikamaru",
-      "name": "Shikamaru",
-      "sprite": "shikamaru-shippuden-face.webp",
-      "moveType": "standard",
-      "range": 2,
-      "hp": 40,
-      "atk": 42,
-      "spd": 30,
-      "def": 22,
-      "res": 32,
-      "style": "nin",
-      "nature": "fire"
-    },
-    {
-      "id": "rock-lee",
-      "name": "Rock Lee",
-      "sprite": "rock-lee-shippuden-face.webp",
-      "moveType": "swift",
-      "range": 1,
-      "hp": 44,
-      "atk": 50,
-      "spd": 40,
-      "def": 26,
-      "res": 16,
-      "style": "tai",
-      "nature": "none"
-    },
-    {
-      "id": "gaara",
-      "name": "Gaara",
-      "sprite": "gaara-shippuden-face.webp",
-      "moveType": "aerial",
-      "range": 2,
-      "hp": 40,
-      "atk": 44,
-      "spd": 22,
-      "def": 38,
-      "res": 30,
-      "style": "nin",
-      "nature": "earth",
-      "sensor": true
-    },
-    {
-      "id": "deidara",
-      "name": "Deidara",
-      "sprite": "deidara-face.webp",
-      "moveType": "aerial",
-      "range": 2,
-      "hp": 38,
-      "atk": 48,
-      "spd": 30,
-      "def": 18,
-      "res": 26,
-      "style": "nin",
-      "nature": "lightning"
-    }
-  ],
-  "placeholderCells": [
-    [
-      "naruto",
-      "sasuke",
-      "sakura",
-      "kakashi"
-    ],
-    [
-      "shikamaru",
-      "rock-lee",
-      "gaara",
-      "deidara"
+ "_notes": "Launch roster. Stats on a FEH-like scale. style: tai/weapon hit Def, nin/gen hit Res. Kit mods apply in combat: when = initiate | defend | always; self/foe stat changes; noCounter, counterAny, targetLower, heal (after combat), cond.hpBelowPct. Ultimate types: strike (bonus % of Atk, optional drainPct) and guard (cut % of one hit's damage); cooldown drops by 1 for each hit dealt or taken.",
+ "shinobi": [
+  {
+   "id": "naruto",
+   "name": "Naruto",
+   "sprite": "naruto-shippuden-face.webp",
+   "moveType": "standard",
+   "range": 1,
+   "style": "nin",
+   "nature": "wind",
+   "hp": 44,
+   "atk": 48,
+   "spd": 32,
+   "def": 28,
+   "res": 24,
+   "jutsu": {
+    "name": "Rasengan",
+    "desc": "When attacking: foe Res −5.",
+    "mods": [
+     {
+      "when": "initiate",
+      "foe": {
+       "res": -5
+      }
+     }
     ]
+   },
+   "ultimate": {
+    "name": "Rasenshuriken",
+    "desc": "Cooldown 3. Hit deals +60% of Atk.",
+    "cd": 3,
+    "type": "strike",
+    "pct": 60
+   },
+   "stance": {
+    "name": "Sage Mode",
+    "desc": "When attacking: Atk +6.",
+    "mods": [
+     {
+      "when": "initiate",
+      "self": {
+       "atk": 6
+      }
+     }
+    ]
+   },
+   "technique": {
+    "name": "Never Give Up",
+    "desc": "Once per match, survive a lethal hit with 1 HP.",
+    "type": "substitution"
+   },
+   "aura": {
+    "name": "Will of the Leaf",
+    "desc": "Allies within 2 tiles: Atk +3 in combat.",
+    "range": 2,
+    "stats": {
+     "atk": 3
+    }
+   }
+  },
+  {
+   "id": "sasuke",
+   "name": "Sasuke",
+   "sprite": "sasuke-shippuden-face.webp",
+   "moveType": "standard",
+   "range": 1,
+   "style": "nin",
+   "nature": "lightning",
+   "hp": 39,
+   "atk": 50,
+   "spd": 38,
+   "def": 23,
+   "res": 26,
+   "jutsu": {
+    "name": "Chidori",
+    "desc": "When attacking: Spd +4.",
+    "mods": [
+     {
+      "when": "initiate",
+      "self": {
+       "spd": 4
+      }
+     }
+    ]
+   },
+   "ultimate": {
+    "name": "Kirin",
+    "desc": "Cooldown 4. Hit deals +80% of Atk.",
+    "cd": 4,
+    "type": "strike",
+    "pct": 80
+   },
+   "stance": {
+    "name": "Sharingan",
+    "desc": "Foe Spd −4 in combat.",
+    "mods": [
+     {
+      "foe": {
+       "spd": -4
+      }
+     }
+    ]
+   },
+   "technique": {
+    "name": "Chidori Stream",
+    "desc": "Can counter-attack at any range.",
+    "type": "mod",
+    "mods": [
+     {
+      "when": "defend",
+      "counterAny": true
+     }
+    ]
+   }
+  },
+  {
+   "id": "sakura",
+   "name": "Sakura",
+   "sprite": "sakura-shippuden-face.webp",
+   "moveType": "standard",
+   "range": 1,
+   "style": "tai",
+   "nature": "water",
+   "hp": 44,
+   "atk": 46,
+   "spd": 28,
+   "def": 32,
+   "res": 22,
+   "jutsu": {
+    "name": "Cherry Blossom Impact",
+    "desc": "When attacking: Atk +5.",
+    "mods": [
+     {
+      "when": "initiate",
+      "self": {
+       "atk": 5
+      }
+     }
+    ]
+   },
+   "ultimate": {
+    "name": "Strength of a Hundred",
+    "desc": "Cooldown 3. Hit deals +40% of Atk and heals half the damage.",
+    "cd": 3,
+    "type": "strike",
+    "pct": 40,
+    "drainPct": 50
+   },
+   "support": {
+    "name": "Mystic Palm",
+    "desc": "Heal an adjacent ally 12 HP.",
+    "type": "heal",
+    "amount": 12
+   },
+   "technique": {
+    "name": "Medic's Recovery",
+    "desc": "Heal 6 HP after combat.",
+    "type": "mod",
+    "mods": [
+     {
+      "heal": 6
+     }
+    ]
+   }
+  },
+  {
+   "id": "kakashi",
+   "name": "Kakashi",
+   "sprite": "kakashi-face.webp",
+   "moveType": "standard",
+   "range": 1,
+   "style": "nin",
+   "nature": "lightning",
+   "hp": 40,
+   "atk": 45,
+   "spd": 34,
+   "def": 25,
+   "res": 28,
+   "jutsu": {
+    "name": "Lightning Blade",
+    "desc": "When attacking: foe Res −5.",
+    "mods": [
+     {
+      "when": "initiate",
+      "foe": {
+       "res": -5
+      }
+     }
+    ]
+   },
+   "ultimate": {
+    "name": "Kamui",
+    "desc": "Cooldown 3. When hit, take 60% less damage from that hit.",
+    "cd": 3,
+    "type": "guard",
+    "pct": 60
+   },
+   "stance": {
+    "name": "Copy Wheel Eye",
+    "desc": "Foe Atk −3 in combat.",
+    "mods": [
+     {
+      "foe": {
+       "atk": -3
+      }
+     }
+    ]
+   },
+   "technique": {
+    "name": "Ninken Tracking",
+    "desc": "Sensor: reveals enemy Intel within 2 tiles.",
+    "type": "sensor",
+    "radius": 2
+   },
+   "aura": {
+    "name": "Team Leader",
+    "desc": "Allies within 2 tiles: Spd +3 in combat.",
+    "range": 2,
+    "stats": {
+     "spd": 3
+    }
+   }
+  },
+  {
+   "id": "shikamaru",
+   "name": "Shikamaru",
+   "sprite": "shikamaru-shippuden-face.webp",
+   "moveType": "standard",
+   "range": 2,
+   "style": "nin",
+   "nature": "fire",
+   "hp": 40,
+   "atk": 42,
+   "spd": 30,
+   "def": 22,
+   "res": 32,
+   "jutsu": {
+    "name": "Shadow Possession",
+    "desc": "When attacking: foe Spd −6.",
+    "mods": [
+     {
+      "when": "initiate",
+      "foe": {
+       "spd": -6
+      }
+     }
+    ]
+   },
+   "ultimate": {
+    "name": "Shadow Strangle",
+    "desc": "Cooldown 3. Hit deals +50% of Atk.",
+    "cd": 3,
+    "type": "strike",
+    "pct": 50
+   },
+   "support": {
+    "name": "Strategist's Plan",
+    "desc": "Adjacent ally gets Atk/Spd +4 for the rest of the turn.",
+    "type": "rally",
+    "stats": {
+     "atk": 4,
+     "spd": 4
+    }
+   },
+   "stance": {
+    "name": "Calculated Defense",
+    "desc": "When attacked: Def/Res +4.",
+    "mods": [
+     {
+      "when": "defend",
+      "self": {
+       "def": 4,
+       "res": 4
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "hinata",
+   "name": "Hinata",
+   "sprite": "hinata-shippuden-face.webp",
+   "moveType": "standard",
+   "range": 1,
+   "style": "tai",
+   "nature": "none",
+   "hp": 40,
+   "atk": 44,
+   "spd": 34,
+   "def": 24,
+   "res": 30,
+   "jutsu": {
+    "name": "Gentle Fist",
+    "desc": "Hits the lower of the foe's Def or Res.",
+    "mods": [
+     {
+      "targetLower": true
+     }
+    ]
+   },
+   "ultimate": {
+    "name": "Twin Lion Fists",
+    "desc": "Cooldown 3. Hit deals +50% of Atk.",
+    "cd": 3,
+    "type": "strike",
+    "pct": 50
+   },
+   "technique": {
+    "name": "Byakugan",
+    "desc": "Sensor: reveals enemy Intel within 2 tiles.",
+    "type": "sensor",
+    "radius": 2
+   },
+   "aura": {
+    "name": "Guardian's Resolve",
+    "desc": "Allies within 2 tiles: Def/Res +3 in combat.",
+    "range": 2,
+    "stats": {
+     "def": 3,
+     "res": 3
+    }
+   }
+  },
+  {
+   "id": "neji",
+   "name": "Neji",
+   "sprite": "neji-shippuden-face.webp",
+   "moveType": "standard",
+   "range": 1,
+   "style": "tai",
+   "nature": "none",
+   "hp": 42,
+   "atk": 46,
+   "spd": 32,
+   "def": 26,
+   "res": 28,
+   "jutsu": {
+    "name": "Gentle Fist",
+    "desc": "Hits the lower of the foe's Def or Res.",
+    "mods": [
+     {
+      "targetLower": true
+     }
+    ]
+   },
+   "ultimate": {
+    "name": "64 Palms",
+    "desc": "Cooldown 3. Hit deals +60% of Atk.",
+    "cd": 3,
+    "type": "strike",
+    "pct": 60
+   },
+   "technique": {
+    "name": "Byakugan · Rotation",
+    "desc": "Sensor (2 tiles). Can counter-attack at any range.",
+    "type": "sensor",
+    "radius": 2,
+    "mods": [
+     {
+      "when": "defend",
+      "counterAny": true
+     }
+    ]
+   }
+  },
+  {
+   "id": "rock-lee",
+   "name": "Rock Lee",
+   "sprite": "rock-lee-shippuden-face.webp",
+   "moveType": "swift",
+   "range": 1,
+   "style": "tai",
+   "nature": "none",
+   "hp": 44,
+   "atk": 50,
+   "spd": 40,
+   "def": 26,
+   "res": 16,
+   "jutsu": {
+    "name": "Leaf Hurricane",
+    "desc": "When attacking: Atk/Spd +3.",
+    "mods": [
+     {
+      "when": "initiate",
+      "self": {
+       "atk": 3,
+       "spd": 3
+      }
+     }
+    ]
+   },
+   "ultimate": {
+    "name": "Morning Peacock",
+    "desc": "Cooldown 4. Hit deals +70% of Atk.",
+    "cd": 4,
+    "type": "strike",
+    "pct": 70
+   },
+   "stance": {
+    "name": "Eight Gates",
+    "desc": "At 75% HP or less: Atk/Spd +6 in combat.",
+    "mods": [
+     {
+      "cond": {
+       "hpBelowPct": 75
+      },
+      "self": {
+       "atk": 6,
+       "spd": 6
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "gaara",
+   "name": "Gaara",
+   "sprite": "gaara-shippuden-face.webp",
+   "moveType": "aerial",
+   "range": 2,
+   "style": "nin",
+   "nature": "earth",
+   "hp": 40,
+   "atk": 44,
+   "spd": 22,
+   "def": 36,
+   "res": 30,
+   "jutsu": {
+    "name": "Sand Coffin",
+    "desc": "When attacking: foe Spd −5.",
+    "mods": [
+     {
+      "when": "initiate",
+      "foe": {
+       "spd": -5
+      }
+     }
+    ]
+   },
+   "ultimate": {
+    "name": "Ultimate Defense",
+    "desc": "Cooldown 2. When hit, take 70% less damage from that hit.",
+    "cd": 2,
+    "type": "guard",
+    "pct": 70
+   },
+   "stance": {
+    "name": "Shield of Sand",
+    "desc": "When attacked: Def +6, Res +4.",
+    "mods": [
+     {
+      "when": "defend",
+      "self": {
+       "def": 6,
+       "res": 4
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "temari",
+   "name": "Temari",
+   "sprite": "temari-shippuden-face.webp",
+   "moveType": "standard",
+   "range": 2,
+   "style": "nin",
+   "nature": "wind",
+   "hp": 38,
+   "atk": 46,
+   "spd": 32,
+   "def": 20,
+   "res": 30,
+   "jutsu": {
+    "name": "Wind Scythe",
+    "desc": "When attacking: Atk +3. Wind hits Aerial units ×1.5.",
+    "mods": [
+     {
+      "when": "initiate",
+      "self": {
+       "atk": 3
+      }
+     }
+    ]
+   },
+   "ultimate": {
+    "name": "Summoning: Kamatari",
+    "desc": "Cooldown 3. Hit deals +50% of Atk.",
+    "cd": 3,
+    "type": "strike",
+    "pct": 50
+   },
+   "stance": {
+    "name": "Giant Fan",
+    "desc": "When attacking: Spd +4.",
+    "mods": [
+     {
+      "when": "initiate",
+      "self": {
+       "spd": 4
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "kankuro",
+   "name": "Kankuro",
+   "sprite": "kankuro-shippuden-face.webp",
+   "moveType": "standard",
+   "range": 2,
+   "style": "weapon",
+   "nature": "none",
+   "hp": 40,
+   "atk": 46,
+   "spd": 27,
+   "def": 28,
+   "res": 26,
+   "jutsu": {
+    "name": "Poison Blades",
+    "desc": "When attacking: foe Def −5.",
+    "mods": [
+     {
+      "when": "initiate",
+      "foe": {
+       "def": -5
+      }
+     }
+    ]
+   },
+   "ultimate": {
+    "name": "Black Secret Machine",
+    "desc": "Cooldown 3. Hit deals +50% of Atk.",
+    "cd": 3,
+    "type": "strike",
+    "pct": 50
+   },
+   "technique": {
+    "name": "Puppet Decoy",
+    "desc": "Once per match, survive a lethal hit with 1 HP.",
+    "type": "substitution"
+   }
+  },
+  {
+   "id": "itachi",
+   "name": "Itachi",
+   "sprite": "itachi-face.webp",
+   "moveType": "swift",
+   "range": 2,
+   "style": "gen",
+   "nature": "fire",
+   "hp": 36,
+   "atk": 44,
+   "spd": 33,
+   "def": 20,
+   "res": 28,
+   "jutsu": {
+    "name": "Tsukuyomi",
+    "desc": "When attacking: foe Atk/Res −4.",
+    "mods": [
+     {
+      "when": "initiate",
+      "foe": {
+       "atk": -4,
+       "res": -4
+      }
+     }
+    ]
+   },
+   "ultimate": {
+    "name": "Amaterasu",
+    "desc": "Cooldown 4. Hit deals +60% of Atk.",
+    "cd": 4,
+    "type": "strike",
+    "pct": 60
+   },
+   "technique": {
+    "name": "Crow Clone",
+    "desc": "Once per match, survive a lethal hit with 1 HP.",
+    "type": "substitution"
+   }
+  },
+  {
+   "id": "kisame",
+   "name": "Kisame",
+   "sprite": "kisame-face.webp",
+   "moveType": "heavy",
+   "range": 1,
+   "style": "weapon",
+   "nature": "water",
+   "hp": 52,
+   "atk": 48,
+   "spd": 20,
+   "def": 36,
+   "res": 22,
+   "jutsu": {
+    "name": "Samehada",
+    "desc": "Heal 8 HP after combat.",
+    "mods": [
+     {
+      "heal": 8
+     }
+    ]
+   },
+   "ultimate": {
+    "name": "Water Shark Bomb",
+    "desc": "Cooldown 3. Hit deals +50% of Atk.",
+    "cd": 3,
+    "type": "strike",
+    "pct": 50
+   },
+   "stance": {
+    "name": "Tailless Tailed Beast",
+    "desc": "When attacked: Atk/Def +4.",
+    "mods": [
+     {
+      "when": "defend",
+      "self": {
+       "atk": 4,
+       "def": 4
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "deidara",
+   "name": "Deidara",
+   "sprite": "deidara-face.webp",
+   "moveType": "aerial",
+   "range": 2,
+   "style": "nin",
+   "nature": "earth",
+   "hp": 38,
+   "atk": 48,
+   "spd": 30,
+   "def": 18,
+   "res": 26,
+   "jutsu": {
+    "name": "C1 Clay Birds",
+    "desc": "When attacking: Atk +4.",
+    "mods": [
+     {
+      "when": "initiate",
+      "self": {
+       "atk": 4
+      }
+     }
+    ]
+   },
+   "ultimate": {
+    "name": "C3",
+    "desc": "Cooldown 4. Hit deals +80% of Atk.",
+    "cd": 4,
+    "type": "strike",
+    "pct": 80
+   },
+   "technique": {
+    "name": "Art Is an Explosion",
+    "desc": "When attacking, the foe can't counter-attack.",
+    "type": "mod",
+    "mods": [
+     {
+      "when": "initiate",
+      "noCounter": true
+     }
+    ]
+   }
+  },
+  {
+   "id": "sasori",
+   "name": "Sasori",
+   "sprite": "sasori-face.webp",
+   "moveType": "heavy",
+   "range": 2,
+   "style": "weapon",
+   "nature": "none",
+   "hp": 48,
+   "atk": 49,
+   "spd": 20,
+   "def": 38,
+   "res": 28,
+   "jutsu": {
+    "name": "Hiruko's Tail",
+    "desc": "When attacking: foe Def −4.",
+    "mods": [
+     {
+      "when": "initiate",
+      "foe": {
+       "def": -4
+      }
+     }
+    ]
+   },
+   "ultimate": {
+    "name": "Iron Sand Drizzle",
+    "desc": "Cooldown 3. Hit deals +50% of Atk.",
+    "cd": 3,
+    "type": "strike",
+    "pct": 50
+   },
+   "stance": {
+    "name": "Puppet Armor",
+    "desc": "When attacked: Def +5.",
+    "mods": [
+     {
+      "when": "defend",
+      "self": {
+       "def": 5
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "karin",
+   "name": "Karin",
+   "sprite": "karin-face.webp",
+   "moveType": "standard",
+   "range": 1,
+   "style": "tai",
+   "nature": "none",
+   "hp": 42,
+   "atk": 40,
+   "spd": 30,
+   "def": 24,
+   "res": 28,
+   "jutsu": {
+    "name": "Kunai",
+    "desc": "No extra effect.",
+    "mods": []
+   },
+   "ultimate": {
+    "name": "Mind's Eye of the Kagura",
+    "desc": "Cooldown 2. When hit, take 50% less damage from that hit.",
+    "cd": 2,
+    "type": "guard",
+    "pct": 50
+   },
+   "support": {
+    "name": "Healing Bite",
+    "desc": "Heal an adjacent ally 15 HP.",
+    "type": "heal",
+    "amount": 15
+   },
+   "technique": {
+    "name": "Sensory Mastery",
+    "desc": "Sensor: reveals enemy Intel within 3 tiles.",
+    "type": "sensor",
+    "radius": 3
+   },
+   "aura": {
+    "name": "Chakra Sharing",
+    "desc": "Allies within 2 tiles: Res +3 in combat.",
+    "range": 2,
+    "stats": {
+     "res": 3
+    }
+   }
+  }
+ ],
+ "leaderSkills": [
+  {
+   "id": "will-of-fire",
+   "name": "Will of Fire",
+   "desc": "Start of turns 2–7: the leader and allies within 2 tiles get Atk/Spd/Def/Res +4 for the turn."
+  },
+  {
+   "id": "sensory-network",
+   "name": "Sensory Network",
+   "desc": "The leader reveals enemy Intel within 3 tiles."
+  },
+  {
+   "id": "shadow-clone-feint",
+   "name": "Shadow Clone Feint",
+   "desc": "Once per match, after the leader acts, it can act again that turn."
+  },
+  {
+   "id": "body-flicker",
+   "name": "Body Flicker Formation",
+   "desc": "Start of turns 2–7: allies next to the leader get +1 Move for the turn."
+  },
+  {
+   "id": "interrogation",
+   "name": "Interrogation",
+   "desc": "When the leader KOs a foe, a random hidden enemy scroll is revealed."
+  },
+  {
+   "id": "chakra-transfer",
+   "name": "Chakra Transfer",
+   "desc": "Start of turns 2–7: every ally's Ultimate cooldown goes down by 1."
+  },
+  {
+   "id": "barrier-team",
+   "name": "Barrier Team",
+   "desc": "Your scrolls can't be collected in the same turn they're revealed."
+  }
+ ],
+ "defaultCells": [
+  [
+   "naruto",
+   "sasuke",
+   "sakura",
+   "kakashi"
+  ],
+  [
+   "gaara",
+   "temari",
+   "kankuro",
+   "shikamaru"
   ]
+ ]
 }

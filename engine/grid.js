@@ -73,7 +73,7 @@ const STEPS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
  * It can pass through allies but not enemies, and can't stop on an occupied tile (except its own).
  */
 export function reachable(map, units, unit) {
-  const move = MOVE_TYPES[unit.moveType].move;
+  const move = (unit.move ?? MOVE_TYPES[unit.moveType].move) + (unit.moveBonus || 0);
   const at = new Map(units.filter(u => u.hp > 0).map(u => [key(u.r, u.c), u]));
   const best = new Map([[key(unit.r, unit.c), 0]]);
   const queue = [[unit.r, unit.c, 0]];

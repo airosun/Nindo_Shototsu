@@ -1,6 +1,6 @@
 // Rooms: 4-letter codes, two seats, reconnect tokens, and a filtered view per seat.
 import { randomBytes } from 'node:crypto';
-import { createMatch, matchView, applyIntent } from '../engine/match.js';
+import { createMatch, matchView, applyIntent, teamProblem, ROSTER_LIST, LEADER_SKILLS } from '../engine/match.js';
 import { createCpu } from '../engine/cpu.js';
 
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // no I or O
@@ -59,12 +59,22 @@ export class RoomManager {
     const s = room.seats[seat];
     if (!s) throw new Error('You are not in this room.');
     switch (intent?.type) {
+      case 'team': {
+        if (room.status !== 'waiting') throw new Error('The match has already started.');
+        const team = { cell: intent.cell, leaderSkill: intent.leaderSkill };
+        const problem = teamProblem(team);
+        if (problem) throw new Error(problem);
+        s.team = { cell: [...team.cell], leaderSkill: team.leaderSkill };
+        s.ready = false;
+        return;
+      }
       case 'ready':
         if (room.status !== 'waiting') throw new Error('The match has already started.');
+        if (!s.team) throw new Error('Pick your cell first.');
         s.ready = !s.ready;
         if (room.seats.every(x => x && x.ready)) {
           room.status = 'playing';
-          room.match = createMatch();
+          room.match = createMatch({ cells: room.seats.map(x => x.team.cell), leaderSkills: room.seats.map(x => x.team.leaderSkill) });
         }
         return;
       default:
@@ -102,7 +112,7 @@ export class RoomManager {
 
 function newSeat(name) {
   const clean = String(name || '').trim().slice(0, 20) || 'Shinobi';
-  return { name: clean, token: randomBytes(12).toString('hex'), ready: false, connected: true, isCpu: false };
+  return { name: clean, token: randomBytes(12).toString('hex'), ready: false, connected: true, isCpu: false, team: null };
 }
 
 /** Everything a seat may see. Tokens never leave the server. */
@@ -111,7 +121,11 @@ export function viewFor(room, seat) {
     code: room.code,
     you: seat,
     status: room.status,
-    seats: room.seats.map(s => (s ? { name: s.name, ready: s.ready, connected: s.connected, isCpu: s.isCpu } : null)),
+    // Your own team is shown in full; the opponent's stays secret until the match starts.
+    seats: room.seats.map((s, i) => (s ? { name: s.name, ready: s.ready, connected: s.connected, isCpu: s.isCpu,
+      team: i === seat ? s.team || null : s.team ? true : null } : null)),
+    roster: room.status === 'waiting' ? ROSTER_LIST : undefined,
+    leaderSkillList: LEADER_SKILLS,
     match: room.match ? matchView(room.match, seat) : null,
   };
 }

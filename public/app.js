@@ -79,29 +79,106 @@ function renderTitle() {
   document.getElementById('code').onkeydown = e => { if (e.key === 'Enter') document.getElementById('join').click(); };
 }
 
+// ---------- team builder (lobby) ----------
+const TEAM_KEY = 'ns:team';
+let draft = null;       // { cell: [ids], leaderSkill }
+let peek = null;        // shinobi id shown in the kit panel
+const loadTeam = () => { try { return JSON.parse(localStorage.getItem(TEAM_KEY)); } catch { return null; } };
+const saveTeam = t => { try { localStorage.setItem(TEAM_KEY, JSON.stringify(t)); } catch {} };
+const MOVE_ICON = { standard: '🚶', swift: '💨', aerial: '🪽', heavy: '🛡️' };
+const NATURE_ICON = { fire: '🔥', wind: '🌪️', lightning: '⚡', earth: '🪨', water: '💧', none: '·' };
+
+function kitHtml(s, live) {
+  const line = (label, k) => k ? `<div class="kit"><span class="slot">${label}</span><b>${esc(k.name)}</b>${live && label === 'Ultimate' ? ` <span class="cd ${live.cd === 0 ? 'ready' : ''}">${live.cd === 0 ? 'Ready' : `in ${live.cd}`}</span>` : ''}<div class="small muted">${esc(k.desc)}</div></div>` : '';
+  return line('Jutsu', s.jutsu) + line('Ultimate', s.ultimate) + line('Support', s.support) + line('Stance', s.stance) + line('Technique', s.technique) + line('Aura', s.aura);
+}
+
 function renderLobby() {
   const me = view.seats[view.you];
+  const roster = view.roster || [];
+  const byId = Object.fromEntries(roster.map(s => [s.id, s]));
+  if (!draft) {
+    const saved = me.team || loadTeam();
+    draft = saved && saved.cell?.every(id => byId[id]) ? { cell: [...saved.cell], leaderSkill: saved.leaderSkill } : { cell: [], leaderSkill: view.leaderSkillList[0].id };
+    if (!me.team && draft.cell.length === 4) act({ type: 'team', ...draft });
+  }
+  const sent = me.team && JSON.stringify(me.team) === JSON.stringify(draft);
   const seat = (s, i) => s
     ? `<div class="card seat p${i}"><span class="dot"></span><b>${esc(s.name)}</b>${i === view.you ? ' <span class="muted small">(you)</span>' : ''}
-         <span class="state ${s.ready ? 'ok' : ''}">${s.ready ? 'Ready' : s.connected ? 'Not ready' : 'Disconnected'}</span></div>`
+         <span class="state ${s.ready ? 'ok' : ''}">${s.ready ? 'Ready' : !s.connected ? 'Disconnected' : s.team ? 'Cell picked' : 'Picking a cell'}</span></div>`
     : `<div class="card seat empty"><span class="dot"></span>Waiting for an opponent…</div>`;
   const online = !view.seats.some(s => s?.isCpu);
+  const ls = view.leaderSkillList.find(l => l.id === draft.leaderSkill);
+  const p = peek && byId[peek];
   app.innerHTML = `
     ${topbar('<button class="ghost" id="leave">Leave</button>')}
-    <div class="wrap"><div class="lobby">
+    <div class="wrap"><div class="lobby wide">
       ${online ? `<div class="muted small" style="text-align:center">Room code. Share it with your opponent.</div><div class="code">${esc(view.code)}</div>` : '<h2 style="text-align:center">Match vs CPU</h2>'}
-      ${view.seats.map(seat).join('')}
-      <button class="primary" id="ready">${me.ready ? 'Cancel ready' : 'Ready'}</button>
+      <div class="seats">${view.seats.map(seat).join('')}</div>
+      <div class="card">
+        <h3>Your cell (${draft.cell.length}/4)</h3>
+        <div class="cell">${[0, 1, 2, 3].map(i => {
+          const s = byId[draft.cell[i]];
+          return s ? `<button class="cellslot" data-slot="${i}"><img src="sprites/${esc(s.sprite)}" alt=""><span>${i === 0 ? '★ ' : ''}${esc(s.name)}</span></button>`
+                   : `<div class="cellslot empty">${i === 0 ? '★ Leader' : 'Empty'}</div>`;
+        }).join('')}</div>
+        <p class="small muted">The first slot is your Cell Leader (★, worth 2 KO points). Tap a picked shinobi to make it the leader; tap it again in the list to remove it.</p>
+        <label class="small muted">Leader Skill</label>
+        <select id="lskill">${view.leaderSkillList.map(l => `<option value="${l.id}" ${l.id === draft.leaderSkill ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>
+        <div class="small muted" style="margin-top:6px">${esc(ls?.desc)}</div>
+      </div>
+      <div class="roster">${roster.map(s => `
+        <button class="rcard ${draft.cell.includes(s.id) ? 'picked' : ''} ${peek === s.id ? 'peek' : ''}" data-id="${s.id}">
+          <img src="sprites/${esc(s.sprite)}" alt="">
+          <b>${esc(s.name)}</b>
+          <span class="tags">${MOVE_ICON[s.moveType]} ${s.range === 1 ? '⚔️1' : '🎯2'} ${NATURE_ICON[s.nature]}</span>
+        </button>`).join('')}</div>
+      ${p ? `<div class="card info-kit"><div class="row"><img class="face" src="sprites/${esc(p.sprite)}" alt=""><div><b>${esc(p.name)}</b>
+          <div class="small muted">${MOVE_NAMES[p.moveType]} (Move ${p.moveType === 'swift' ? 3 : p.moveType === 'heavy' ? 1 : 2}) · Range ${p.range} · ${STYLE[p.style]} · ${NATURE[p.nature]}</div>
+          <div class="stats"><span>HP <b>${p.hp}</b></span><span>Atk <b>${p.atk}</b></span><span>Spd <b>${p.spd}</b></span><span>Def <b>${p.def}</b></span><span>Res <b>${p.res}</b></span></div></div></div>
+          ${kitHtml(p)}</div>` : ''}
+      <div class="actionbar sticky">
+        <button id="randomteam">Random cell</button>
+        <button id="saveteam" ${draft.cell.length === 4 && !sent ? '' : 'disabled'}>${sent ? 'Cell saved' : 'Save cell'}</button>
+        <button class="primary" id="ready" ${me.team || draft.cell.length === 4 ? "" : "disabled"}>${me.ready ? 'Cancel ready' : 'Ready'}</button>
+      </div>
       <div class="err">${esc(error)}</div>
     </div></div>`;
-  document.getElementById('ready').onclick = () => act({ type: 'ready' });
-  document.getElementById('leave').onclick = leave;
+  document.getElementById('leave').onclick = () => { draft = null; leave(); };
+  document.getElementById('ready').onclick = () => {
+    if (!sent && draft.cell.length === 4) { saveTeam(draft); act({ type: 'team', ...draft }); }
+    act({ type: 'ready' });
+  };
+  document.getElementById('saveteam').onclick = () => { saveTeam(draft); act({ type: 'team', ...draft }); };
+  document.getElementById('randomteam').onclick = () => {
+    const pool = [...roster].sort(() => Math.random() - 0.5);
+    draft.cell = pool.slice(0, 4).map(s => s.id);
+    draft.leaderSkill = view.leaderSkillList[Math.floor(Math.random() * view.leaderSkillList.length)].id;
+    render();
+  };
+  document.getElementById('lskill').onchange = e => { draft.leaderSkill = e.target.value; render(); };
+  app.querySelectorAll('.rcard').forEach(b => b.onclick = () => {
+    const id = b.dataset.id;
+    peek = id;
+    const i = draft.cell.indexOf(id);
+    if (i >= 0) draft.cell.splice(i, 1);
+    else if (draft.cell.length < 4) draft.cell.push(id);
+    else toast('Your cell is full. Tap a picked shinobi to remove it.');
+    render();
+  });
+  app.querySelectorAll('.cellslot[data-slot]').forEach(b => b.onclick = () => {
+    const i = Number(b.dataset.slot);
+    peek = draft.cell[i];
+    if (i > 0) { const [x] = draft.cell.splice(i, 1); draft.cell.unshift(x); }
+    render();
+  });
 }
 
 let selected = null; // uid of the shinobi being moved
 let target = null;   // "r,c" chosen for it, waiting for Confirm
 let inspect = null;  // uid shown in the info panel
 let attackTarget = null; // enemy uid picked for the selected shinobi
+let supportTarget = null; // ally uid picked for the selected shinobi's support jutsu
 let showDanger = false;
 let seenCombat = 0;
 const NATURE = { fire: 'Fire', wind: 'Wind', lightning: 'Lightning', earth: 'Earth', water: 'Water', none: 'No nature' };
@@ -219,7 +296,7 @@ function renderMatch() {
   if (m.phase === 'setup') return renderSetup();
   plan = [];
   const myPhase = m.phase === 'battle' && m.activeSeat === view.you;
-  if (!myPhase || (selected && !m.options[selected])) { selected = null; target = null; attackTarget = null; }
+  if (!myPhase || (selected && !m.options[selected])) { selected = null; target = null; attackTarget = null; supportTarget = null; }
   if (inspect && !m.units.some(u => u.uid === inspect && u.hp > 0)) inspect = null;
   const flip = view.you === 1; // each player sees their own side at the bottom
   const rows = [...Array(m.map.rows).keys()];
@@ -238,6 +315,7 @@ function renderMatch() {
   const dangerSet = new Set();
   if (showDanger) for (const u of m.units) if (u.hp > 0 && u.seat !== view.you) for (const k of m.reach[u.uid].threat) dangerSet.add(k);
   const targetable = new Set(Object.keys(opt?.targets || {}));
+  const supportable = new Set(Object.keys(opt?.supports || {}));
   const collectSet = new Set(opt?.collect || []);
   const searchedSet = new Set(m.searched || []);
 
@@ -270,7 +348,7 @@ function renderMatch() {
       if (u === sel && target !== k) u = null; // it's shown at the target instead
       if (target === k) u = sel;
     }
-    const unit = u ? `<div class="unit ${u.seat === view.you ? 'own' : 'enemy'} ${u.acted ? 'acted' : ''} ${u.uid === selected ? 'sel' : ''} ${targetable.has(u.uid) ? 'targetable' : ''} ${u.uid === attackTarget ? 'aimed' : ''}" data-uid="${u.uid}">
+    const unit = u ? `<div class="unit ${u.seat === view.you ? 'own' : 'enemy'} ${u.acted ? 'acted' : ''} ${u.uid === selected ? 'sel' : ''} ${targetable.has(u.uid) ? 'targetable' : ''} ${supportable.has(u.uid) ? 'supportable' : ''} ${u.uid === attackTarget || u.uid === supportTarget ? 'aimed' : ''}" data-uid="${u.uid}">
         <img src="sprites/${esc(u.sprite)}" alt="${esc(u.name)}" draggable="false">
         ${u.leader ? '<span class="crown" title="Cell Leader">★</span>' : ''}
         <span class="hpbar"><i style="width:${Math.round((u.hp / u.maxHp) * 100)}%"></i></span>
@@ -288,16 +366,21 @@ function renderMatch() {
     bar = `<div class="result ${res.toLowerCase()}">${res}</div><span class="pill">${why}</span><button class="primary" id="leave2">Back to title</button>`;
   } else if (!myPhase) {
     bar = `<div class="phase enemy">${esc(opp?.name)}'s phase…</div>`;
+  } else if (sel && supportTarget) {
+    const a = m.units.find(x => x.uid === supportTarget);
+    const what = sel.support.type === 'heal' ? `+${Math.min(sel.support.amount, a.maxHp - a.hp)} HP` : sel.support.type === 'swap' ? 'trade places' : 'buff for the turn';
+    bar = `<div class="phase own">${esc(sel.support.name)} on ${esc(a.name)} (${what})?</div>
+      <button class="primary" id="dosupport">Use ${esc(sel.support.name)}</button><button class="ghost" id="cancel">Cancel</button>`;
   } else if (sel && attackTarget) {
     const foe = m.units.find(x => x.uid === attackTarget);
-    const f = opt.targets[attackTarget].forecast;
+    const f = opt.targets[attackTarget].forecasts[target];
     const tag = side => (side.effective ? ' <span class="eff">Effective!</span>' : side.edge > 0 ? ' <span class="adv">▲ Nature</span>' : side.edge < 0 ? ' <span class="dis">▼ Nature</span>' : '');
     bar = `<div class="forecast">
         <div class="fside own"><b>${esc(sel.name)}</b><div class="hpline">${sel.hp} → <b class="${f.attacker.hpAfter === 0 ? 'ko' : ''}">${f.attacker.hpAfter}</b></div>
-          <div class="dmg">${f.attacker.dmg}${f.attacker.hits > 1 ? ' ×2' : ''}${tag(f.attacker)}</div></div>
+          <div class="dmg">${f.attacker.dmg}${f.attacker.hits > 1 ? ' ×2' : ''}${tag(f.attacker)}${f.attacker.ult ? ` <span class="eff">${esc(sel.ultimate.name)}!</span>` : ''}</div></div>
         <div class="vs">VS</div>
         <div class="fside enemy"><b>${esc(foe.name)}</b><div class="hpline">${foe.hp} → <b class="${f.defender.hpAfter === 0 ? 'ko' : ''}">${f.defender.hpAfter}</b></div>
-          <div class="dmg">${f.counters ? `${f.defender.dmg}${f.defender.hits > 1 ? ' ×2' : ''}${tag(f.defender)}` : '<span class="muted">No counter</span>'}</div></div>
+          <div class="dmg">${f.counters ? `${f.defender.dmg}${f.defender.hits > 1 ? ' ×2' : ''}${tag(f.defender)}` : '<span class="muted">No counter</span>'}${f.defender.ult ? ` <span class="eff">${esc(foe.ultimate.name)}!</span>` : ''}</div></div>
       </div>
       <button class="danger" id="attack">Attack</button><button class="ghost" id="cancel">Cancel</button>`;
   } else if (sel && target) {
@@ -307,7 +390,7 @@ function renderMatch() {
   } else if (sel) {
     bar = `<div class="phase own">Pick a blue tile${targetable.size ? ' or an enemy to attack' : ''} for ${esc(sel.name)}.</div><button class="ghost" id="cancel">Cancel</button>`;
   } else {
-    bar = `<div class="phase own">Your phase: pick a shinobi.</div><button class="ghost" id="end">End Action</button>`;
+    bar = `<div class="phase own">Your phase: pick a shinobi.</div>${m.canFeint ? '<button class="gold" id="feint">Shadow Clone Feint</button>' : ''}<button class="ghost" id="end">End Action</button>`;
   }
   const fmt = l => esc(l)
     .replace(/@(\d)/g, (_, n) => (Number(n) === view.you ? 'You' : esc(view.seats[n]?.name || 'Opponent')))
@@ -323,13 +406,17 @@ function renderMatch() {
         <span class="pill">Intel <b>${m.score[view.you].intel}</b>/3 – ${m.score[1 - view.you].intel}/3</span>
         <span class="pill">KOs <b>${m.score[view.you].ko}</b> – ${m.score[1 - view.you].ko}</span>
         <button class="pill toggle ${showDanger ? 'on' : ''}" id="danger">Danger zone</button>
+        ${(() => { const L = id => view.leaderSkillList.find(l => l.id === id)?.name || '—'; const me2 = m.leaderSkills[view.you], op = m.leaderSkills[1 - view.you];
+          const fmt2 = x => `${esc(L(x.picked))}${x.cancelled ? ' (cancelled)' : !x.active ? ' (leader down)' : ''}`;
+          return `<span class="pill small" title="Leader Skills">★ ${fmt2(me2)} · vs ${fmt2(op)}</span>`; })()}
       </div>
       <div class="actionbar">${bar}</div>
       <div class="board">${tiles}</div>
       ${info ? `<div class="card info"><img src="sprites/${esc(info.sprite)}" alt="">
         <div><b>${esc(info.name)}</b>${info.leader ? ' <span class="muted small">★ Cell Leader</span>' : ''}
         <div class="small muted">${info.seat === view.you ? 'Your cell' : 'Enemy cell'} · ${MOVE_NAMES[info.moveType]} (Move ${info.move}) · Range ${info.range} · ${STYLE[info.style]} · ${NATURE[info.nature]}${info.acted ? ' · Done this turn' : ''}</div>
-        <div class="stats"><span>HP <b>${info.hp}</b>/${info.maxHp}</span><span>Atk <b>${info.atk}</b></span><span>Spd <b>${info.spd}</b></span><span>Def <b>${info.def}</b></span><span>Res <b>${info.res}</b></span></div></div></div>` : ''}
+        <div class="stats"><span>HP <b>${info.hp}</b>/${info.maxHp}</span>${['atk', 'spd', 'def', 'res'].map(k => `<span>${k[0].toUpperCase() + k.slice(1)} <b>${info[k]}</b>${info.buffs?.[k] ? `<i class="buff">+${info.buffs[k]}</i>` : ''}</span>`).join('')}</div>
+        <details class="kitbox"><summary class="small">Kit</summary>${kitHtml(info, info)}</details></div></div>` : ''}
       <ul class="log card">${lastLog}</ul>
     </div></div>`;
 
@@ -352,7 +439,13 @@ function renderMatch() {
   document.getElementById('leave').onclick = leave;
   document.getElementById('leave2')?.addEventListener('click', leave);
   document.getElementById('end')?.addEventListener('click', () => act({ type: 'endAction' }));
-  document.getElementById('cancel')?.addEventListener('click', () => { selected = null; target = null; attackTarget = null; render(); });
+  document.getElementById('cancel')?.addEventListener('click', () => { selected = null; target = null; attackTarget = null; supportTarget = null; render(); });
+  document.getElementById('feint')?.addEventListener('click', () => act({ type: 'feint' }));
+  document.getElementById('dosupport')?.addEventListener('click', () => {
+    const [r, c] = target.split(',').map(Number);
+    act({ type: 'move', uid: selected, r, c, support: supportTarget });
+    selected = null; target = null; supportTarget = null;
+  });
   document.getElementById('danger').onclick = () => { showDanger = !showDanger; render(); };
   document.getElementById('attack')?.addEventListener('click', () => {
     const [r, c] = target.split(',').map(Number);
@@ -374,7 +467,16 @@ function renderMatch() {
     if (!tile) return;
     const k = tile.dataset.k;
     const u = unitAt.get(k);
+    if (myPhase && selected && u && opt.supports?.[u.uid]) {
+      const from = opt.supports[u.uid];
+      const sel = m.units.find(x => x.uid === selected);
+      supportTarget = u.uid; attackTarget = null;
+      target = from.includes(target) ? target : from.includes(`${sel.r},${sel.c}`) ? `${sel.r},${sel.c}` : from[0];
+      inspect = u.uid;
+      return render();
+    }
     if (myPhase && selected && u && opt.targets[u.uid]) {
+      supportTarget = null;
       // Attack: strike from the chosen tile if it works, else from where it stands, else the first tile that does.
       const from = opt.targets[u.uid].from;
       const sel = m.units.find(x => x.uid === selected);
@@ -388,8 +490,9 @@ function renderMatch() {
       if (selected && moveSet.has(k) && !(u && u.uid !== selected)) {
         target = k;
         if (attackTarget && !opt.targets[attackTarget].from.includes(k)) attackTarget = null;
-      } else if (u && m.options[u.uid]) { selected = u.uid; target = null; attackTarget = null; }
-      else if (!u) { selected = null; target = null; attackTarget = null; }
+        if (supportTarget && !opt.supports[supportTarget].includes(k)) supportTarget = null;
+      } else if (u && m.options[u.uid]) { selected = u.uid; target = null; attackTarget = null; supportTarget = null; }
+      else if (!u) { selected = null; target = null; attackTarget = null; supportTarget = null; }
     } else if (!u) inspect = null;
     render();
   };

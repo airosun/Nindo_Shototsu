@@ -1,9 +1,9 @@
 // CPU opponent. It sits in a room seat and sends the same intents a player would.
-// v3 (phase 4): scores every legal move. Attacks with the best forecast (KOs above all, especially
+// v3 (phase 4–5): picks a random legal team, then scores every legal move. Attacks with the best forecast (KOs above all, especially
 // the Cell Leader), collects revealed enemy scrolls, searches the enemy Intel zone, guards its own
 // revealed scrolls, and avoids lethal danger. It only uses what its own seat can see: it never
 // knows where hidden enemy scrolls are or which revealed ones are decoys.
-import { legalMoves, randomPlacement, hideableTiles } from './match.js';
+import { legalMoves, randomPlacement, hideableTiles, ROSTER_LIST, LEADER_SKILLS } from './match.js';
 import { rowFromBack, isFrontLine } from './grid.js';
 import { simulate, distance, hitDamage } from './combat.js';
 import { reachable, attackTiles, key } from './grid.js';
@@ -16,7 +16,7 @@ function threatMap(match, u) {
   for (const f of match.units) {
     if (f.hp <= 0 || f.seat === u.seat) continue;
     const moves = [...reachable(match.map, match.units.filter(x => x !== u), f).keys()];
-    const one = hitDamage(f, u).dmg;
+    const one = hitDamage(f, u, match.units).dmg;
     for (const k of attackTiles(match.map, moves, f.range)) out.set(k, Math.max(out.get(k) || 0, one * 2));
   }
   return out;
@@ -41,7 +41,7 @@ export function scoreMove(match, intent, threatCache = new Map(), ctx = intelCon
   let hpAfter = u.hp;
   if (intent.attack) {
     const foe = match.units.find(x => x.uid === intent.attack);
-    const res = simulate(u, foe, { r: intent.r, c: intent.c });
+    const res = simulate(u, foe, { r: intent.r, c: intent.c }, match.units);
     const dealt = foe.hp - res.defender.hpAfter;
     const taken = u.hp - res.attacker.hpAfter;
     hpAfter = res.attacker.hpAfter;
@@ -64,6 +64,11 @@ export function scoreMove(match, intent, threatCache = new Map(), ctx = intelCon
     }
   }
   if (intent.collect) score += 55; // could be a decoy, but the CPU can't know
+  if (intent.support) {
+    const a = match.units.find(x => x.uid === intent.support);
+    if (u.support.type === 'heal') score += Math.min(u.support.amount, a.maxHp - a.hp) * 1.3;
+    else if (u.support.type === 'rally') score += a.acted ? 0 : 6;
+  }
   // Searching: unchecked enemy hiding spots this move would check.
   const rad = u.sensor ? 2 : 1;
   score += 4 * ctx.unsearched.filter(([r, c]) => Math.abs(r - intent.r) + Math.abs(c - intent.c) <= rad).length;
@@ -95,18 +100,31 @@ export function planHiding(match, seat, rng = Math.random) {
   return best;
 }
 
+/** A random legal team: at least 1 close-range and 1 ranged shinobi, leader = the bulkiest pick. */
+export function pickTeam(rng = Math.random) {
+  for (;;) {
+    const ids = [...ROSTER_LIST].sort(() => rng() - 0.5).slice(0, 4);
+    if (!ids.some(s => s.range === 1) || !ids.some(s => s.range === 2)) continue;
+    ids.sort((a, b) => (b.hp + b.def + b.res) - (a.hp + a.def + a.res));
+    const skill = LEADER_SKILLS[Math.floor(rng() * LEADER_SKILLS.length)].id;
+    return { cell: ids.map(s => s.id), leaderSkill: skill };
+  }
+}
+
 export function createCpu(seat, rng = Math.random) {
   return {
     seat,
     name: `${CPU_NAMES[Math.floor(rng() * CPU_NAMES.length)]} (CPU)`,
     /** Lobby decisions; returns an intent or null. */
     decideLobby(view) {
+      if (view.status === 'waiting' && !view.seats[seat]?.team) return { type: 'team', ...pickTeam(rng) };
       if (view.status === 'waiting' && !view.seats[seat]?.ready) return { type: 'ready' };
       return null;
     },
     /** Battle decisions from the full match (the server's copy); returns an intent or null. */
     decideMatch(match) {
       if (match.phase === 'setup') return match.hidden[seat] ? null : { type: 'hideIntel', scrolls: planHiding(match, seat, rng) };
+      if (legalMoves(match, seat).some(o => o.type === 'feint')) return { type: 'feint' };
       const options = legalMoves(match, seat).filter(o => o.type === 'move');
       if (!options.length) return legalMoves(match, seat).length ? { type: 'endAction' } : null;
       const cache = new Map();

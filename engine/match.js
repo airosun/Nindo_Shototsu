@@ -46,7 +46,7 @@ export function createMatch({ mapId, cells = DEFAULT_CELLS, leaderSkills = ['wil
         hp: s.hp, maxHp: s.hp, atk: s.atk, spd: s.spd, def: s.def, res: s.res,
         jutsu: s.jutsu, ultimate: s.ultimate, support: s.support || null, stance: s.stance || null,
         technique: s.technique || null, aura: s.aura || null,
-        cd: s.ultimate.cd, subUsed: false, buffs: {}, moveBonus: 0,
+        cd: s.ultimate.cd, subUsed: false, buffs: {}, moveBonus: 0, perm: {}, debuffs: {}, bound: false, poison: 0,
         sensor: s.technique?.type === 'sensor', senseRadius: s.technique?.type === 'sensor' ? s.technique.radius : 1,
         r, c, acted: false, leader: i === 0,
       });
@@ -72,6 +72,10 @@ export function createMatch({ mapId, cells = DEFAULT_CELLS, leaderSkills = ['wil
 }
 
 const alive = (m, seat) => m.units.filter(u => u.seat === seat && u.hp > 0);
+/** Move tiles for a unit; a bound unit (Shadow Stitching) can only stay put. */
+export function movesFor(m, u) {
+  return u.bound ? new Map([[key(u.r, u.c), 0]]) : reachable(m.map, m.units, u);
+}
 function canFeint(m, seat) {
   if (m.phase !== 'battle' || activeLeaderSkill(m, seat) !== 'shadow-clone-feint' || m.feintUsed[seat]) return false;
   const leader = m.units.find(u => u.seat === seat && u.leader);
@@ -173,7 +177,7 @@ export function legalMoves(m, seat) {
   for (const u of alive(m, seat)) {
     if (u.acted) continue;
     const foes = alive(m, 1 - seat);
-    for (const k of reachable(m.map, m.units, u).keys()) {
+    for (const k of movesFor(m, u).keys()) {
       const [r, c] = k.split(',').map(Number);
       out.push({ type: 'move', uid: u.uid, r, c });
       if (collectableAt(m, seat, r, c)) out.push({ type: 'move', uid: u.uid, r, c, collect: true });
@@ -212,7 +216,7 @@ export function applyIntent(m, seat, intent) {
     if (!u || u.seat !== seat || u.hp <= 0) throw new Error('That is not one of your shinobi.');
     if (u.acted) throw new Error(`${u.name} has already acted this turn.`);
     const r = Number(intent.r), c = Number(intent.c);
-    if (!reachable(m.map, m.units, u).has(key(r, c))) throw new Error(`${u.name} can't reach that tile.`);
+    if (!movesFor(m, u).has(key(r, c))) throw new Error(u.bound ? `${u.name} is bound and can't move this action.` : `${u.name} can't reach that tile.`);
     let foe = null;
     if (intent.attack) {
       foe = m.units.find(x => x.uid === intent.attack);
@@ -233,7 +237,11 @@ export function applyIntent(m, seat, intent) {
     }
     const stayed = u.r === r && u.c === c;
     u.r = r; u.c = c; u.acted = true;
+    const wasBound = u.bound, hadDebuff = Object.keys(u.debuffs).length > 0;
     if (!stayed) m.log.push(`${who(seat)}: ${u.name} moves to #${r},${c}#.`);
+    // Effects that last "until the end of its next action" wear off now (before new ones land).
+    if (wasBound) u.bound = false;
+    if (hadDebuff) u.debuffs = {};
     if (foe) resolveCombat(m, u, foe);
     if (ally) useSupport(m, u, ally);
     if (scroll) {
@@ -259,7 +267,7 @@ export function applyIntent(m, seat, intent) {
     m.log.push(`${who(seat)}: Shadow Clone Feint! ${leader.name} can act again.`);
     return; // no phase change: the same player keeps acting
   } else if (intent?.type === 'endAction') {
-    for (const u of alive(m, seat)) u.acted = true;
+    for (const u of alive(m, seat)) { if (!u.acted) { u.bound = false; u.debuffs = {}; } u.acted = true; }
     m.log.push(`${who(seat)} ends their action.`);
   } else {
     throw new Error('Unknown action.');
@@ -281,6 +289,10 @@ function resolveCombat(m, u, foe) {
   m.log.push(`@${u.seat}: ${u.name} attacks ${foe.name}. ${parts.join(', ')}.`);
   u.hp = res.attacker.hpAfter; u.cd = res.attacker.cdAfter; u.subUsed = res.attacker.subUsed;
   foe.hp = res.defender.hpAfter; foe.cd = res.defender.cdAfter; foe.subUsed = res.defender.subUsed;
+  for (const [x, side] of [[u, res.attacker], [foe, res.defender]]) {
+    if (side.rage) { x.perm = { atk: 5, spd: 5 }; m.log.push(`${x.name}: Never Give Up! Atk/Spd +5 for the rest of the match.`); }
+  }
+  afterCombatTechniques(m, u, foe, res);
   for (const x of [foe, u]) {
     if (x.hp > 0) continue;
     const pts = x.leader ? 2 : 1;
@@ -296,6 +308,30 @@ function resolveCombat(m, u, foe) {
     }
   }
   m.lastCombat = { attacker: u.uid, defender: foe.uid, strikes: res.strikes, seq: (m.lastCombat?.seq || 0) + 1 };
+}
+
+/** Technique effects that land after combat. */
+function afterCombatTechniques(m, u, foe, res) {
+  const t = x => x.technique?.type;
+  // Attacker-only effects, if the foe is still standing and the attacker hit.
+  if (foe.hp > 0 && u.hp > 0 && res.attacker.landed) {
+    if (t(u) === 'bind') { foe.bound = true; m.log.push(`${u.technique.name}: ${foe.name} can't move on its next action.`); }
+    if (t(u) === 'poison') { foe.poison = Math.max(foe.poison, u.technique.amount); m.log.push(`${u.technique.name}: ${foe.name} is poisoned.`); }
+    if (t(u) === 'push' && foe.moveType !== 'heavy') {
+      const dr = Math.sign(foe.r - u.r), dc = Math.sign(foe.c - u.c);
+      const nr = foe.r + (Math.abs(foe.r - u.r) >= Math.abs(foe.c - u.c) ? dr : 0);
+      const nc = foe.c + (Math.abs(foe.r - u.r) >= Math.abs(foe.c - u.c) ? 0 : dc);
+      const free = inBounds(m.map, nr, nc) && !m.units.some(x => x.hp > 0 && x.r === nr && x.c === nc) && moveCostOk(m, foe, nr, nc);
+      if (free) { foe.r = nr; foe.c = nc; m.log.push(`${u.technique.name}: ${foe.name} is blown back to #${nr},${nc}#.`); }
+    }
+  }
+  // Hinata's Chakra Point Strike works whenever she lands a hit and the target survives.
+  for (const [x, y, side] of [[u, foe, res.attacker], [foe, u, res.defender]]) {
+    if (x.hp > 0 && y.hp > 0 && side.landed && x.technique?.chakraBlock) {
+      y.debuffs = { atk: -x.technique.chakraBlock };
+      m.log.push(`${x.technique.name.split(' · ').pop()}: ${y.name}'s Atk −${x.technique.chakraBlock} until it next acts.`);
+    }
+  }
 }
 
 function useSupport(m, u, a) {
@@ -337,6 +373,19 @@ function advance(m) {
   m.activeSeat = m.turn % 2 === 1 ? m.firstSeat : 1 - m.firstSeat;
   m.log.push(`Turn ${m.turn} begins.`);
   startOfTurnLeaderSkills(m);
+  for (const u of m.units) {
+    if (u.hp <= 0) continue;
+    if (u.poison) {
+      const dmg = Math.min(u.poison, u.hp - 1);
+      u.hp -= dmg; u.poison = 0;
+      m.log.push(`${u.name} takes ${dmg} poison damage.`);
+    }
+    if (u.technique?.type === 'regen' && u.hp < u.maxHp) {
+      const before = u.hp;
+      u.hp = Math.min(u.maxHp, u.hp + u.technique.amount);
+      m.log.push(`${u.technique.name}: ${u.name} heals ${u.hp - before} HP.`);
+    }
+  }
 }
 
 function startOfTurnLeaderSkills(m) {
@@ -392,7 +441,7 @@ export function matchView(m, seat) {
   // Every living unit's move tiles and threat range (for range previews and the danger zone).
   const reach = {};
   for (const u of m.units.filter(x => x.hp > 0)) {
-    const moves = [...reachable(m.map, m.units, u).keys()];
+    const moves = [...movesFor(m, u).keys()];
     reach[u.uid] = { moves, threat: [...attackTiles(m.map, moves, u.range)] };
   }
   // For the active seat: which enemies each ready unit can attack, from which tiles, and the forecast.

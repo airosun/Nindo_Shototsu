@@ -22,10 +22,13 @@ export function natureEdge(a, b) {
 
 export const distance = (a, b) => Math.abs(a.r - b.r) + Math.abs(a.c - b.c);
 
-/** Every combat modifier a unit carries (jutsu, stance, technique). */
-export function kitMods(u) {
-  return [...(u.jutsu?.mods || []), ...(u.stance?.mods || []), ...(u.technique?.mods || [])];
+/** Every combat modifier a unit carries (jutsu, stance, technique). Copy Ninja adds the foe's Jutsu. */
+export function kitMods(u, foe) {
+  const mods = [...(u.jutsu?.mods || []), ...(u.stance?.mods || []), ...(u.technique?.mods || [])];
+  if (u.technique?.type === 'copyJutsu' && foe?.jutsu?.mods) mods.push(...foe.jutsu.mods);
+  return mods;
 }
+const tech = (u, type) => u.technique?.type === type;
 
 function applies(mod, role, u) {
   if (mod.when === 'initiate' && role !== 'a') return false;
@@ -39,9 +42,9 @@ function applies(mod, role, u) {
  * aimed at it + auras from allies within range of where it fights.
  */
 function combatProfile(u, role, foe, pos, units) {
-  const st = Object.fromEntries(STATS.map(k => [k, u[k] + (u.buffs?.[k] || 0)]));
+  const st = Object.fromEntries(STATS.map(k => [k, u[k] + (u.buffs?.[k] || 0) + (u.perm?.[k] || 0) + (u.debuffs?.[k] || 0)]));
   const flags = { noCounter: false, counterAny: false, targetLower: false, heal: 0 };
-  for (const m of kitMods(u)) {
+  for (const m of kitMods(u, foe)) {
     if (!applies(m, role, u)) continue;
     for (const k of STATS) st[k] += m.self?.[k] || 0;
     if (m.noCounter) flags.noCounter = true;
@@ -50,7 +53,7 @@ function combatProfile(u, role, foe, pos, units) {
     if (m.heal) flags.heal += m.heal;
   }
   const foeRole = role === 'a' ? 'd' : 'a';
-  for (const m of kitMods(foe)) {
+  for (const m of kitMods(foe, u)) {
     if (!applies(m, foeRole, foe)) continue;
     for (const k of STATS) st[k] += m.foe?.[k] || 0;
   }
@@ -97,8 +100,14 @@ export function simulate(attacker, defender, from = attacker, units = []) {
   const toA = baseHit(d, D.st, D.flags, a, A.st);
   const order = ['a'];
   if (counters) order.push('d');
-  if (A.st.spd >= D.st.spd + DOUBLE_ATTACK_SPD) order.push('a');
-  else if (counters && D.st.spd >= A.st.spd + DOUBLE_ATTACK_SPD) order.push('d');
+  const need = x => (tech(x, 'quickStrikes') ? x.technique.threshold : DOUBLE_ATTACK_SPD);
+  const aDouble = A.st.spd >= D.st.spd + need(a) && !d.technique?.noFoeFollowUp;
+  const dDouble = counters && D.st.spd >= A.st.spd + need(d) && !a.technique?.noFoeFollowUp;
+  if (aDouble) order.push('a');
+  else if (dDouble) order.push('d');
+  const fullAtStart = { a: a.hp === a.maxHp, d: d.hp === d.maxHp };
+  const sturdyUsed = { a: false, d: false };
+  const rage = { a: false, d: false };
 
   const cd = { a: a.cd ?? 99, d: d.cd ?? 99 };
   const subUsed = { a: !!a.subUsed, d: !!d.subUsed };
@@ -121,13 +130,21 @@ export function simulate(attacker, defender, from = attacker, units = []) {
       guarded = foe.ultimate.name;
       cd[them] = foe.ultimate.cd;
     } else cd[them] = Math.max(0, cd[them] - 1);
-    let substituted = false;
-    if (dmg >= foe.hp && foe.hp > 1 && !subUsed[them] && foe.technique?.type === 'substitution') {
-      dmg = foe.hp - 1; subUsed[them] = true; substituted = true;
+    if (tech(foe, 'antiMelee') && me.range === 1) dmg = Math.max(0, dmg - foe.technique.amount);
+    let substituted = false, negated = false;
+    if (tech(foe, 'crowClone') && !subUsed[them]) { dmg = 0; subUsed[them] = true; negated = true; }
+    if (dmg >= foe.hp && foe.hp > 1) {
+      if (!subUsed[them] && (tech(foe, 'substitution') || tech(foe, 'neverGiveUp'))) {
+        dmg = foe.hp - 1; subUsed[them] = true; substituted = true;
+        if (tech(foe, 'neverGiveUp')) rage[them] = true;
+      } else if (tech(foe, 'sturdy') && fullAtStart[them] && !sturdyUsed[them]) {
+        dmg = foe.hp - 1; sturdyUsed[them] = true; substituted = true;
+      }
     }
+    if (tech(me, 'chakraFeast') && foe.ultimate && dmg > 0) cd[them] = Math.min(foe.ultimate.cd, cd[them] + 1);
     foe.hp = Math.max(0, foe.hp - dmg);
     if (ult && me.ultimate.drainPct) me.hp = Math.min(me.maxHp, me.hp + Math.floor((dmg * me.ultimate.drainPct) / 100));
-    strikes.push({ by: who, dmg, ult, guarded, substituted });
+    strikes.push({ by: who, dmg, ult, guarded, substituted, negated });
   }
   // After-combat healing for survivors.
   for (const who of ['a', 'd']) {
@@ -138,6 +155,7 @@ export function simulate(attacker, defender, from = attacker, units = []) {
     hpAfter: side[who].hp, dmg: h.dmg, hits: strikes.filter(x => x.by === who).length || (who === 'a' ? 1 : 0),
     edge: h.edge, effective: h.effective, guardStat: h.guardStat,
     ult: strikes.some(x => x.by === who && x.ult), cdAfter: cd[who], subUsed: subUsed[who], stats: prof[who].st,
+    rage: rage[who], landed: strikes.some(x => x.by === who && x.dmg > 0),
   });
   return {
     strikes, counters,

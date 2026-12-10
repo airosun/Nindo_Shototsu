@@ -39,13 +39,14 @@ test('Ultimates charge per hit and fire at 0; guard Ultimates cut a hit', () => 
   assert.equal(res.attacker.cdAfter, 2, 'reset to 3, then -1 for the counter it took');
 });
 
-test('substitution survives one lethal hit per match', () => {
-  const m = battle([['naruto', 'sasuke', 'sakura', 'kakashi'], ['itachi', 'temari', 'kisame', 'shikamaru']]);
-  const itachi = U(m, 'itachi'), sasuke = U(m, 'sasuke');
+test('Never Give Up survives one lethal hit per match', () => {
+  const m = battle([['sasuke', 'naruto', 'sakura', 'kakashi'], ['itachi', 'temari', 'kisame', 'shikamaru']]);
+  const itachi = U(m, 'naruto'), sasuke = U(m, 'kisame');
   itachi.hp = 5;
   const r1 = simulate(sasuke, { ...itachi, r: sasuke.r - 1, c: sasuke.c }, sasuke, m.units);
   assert.equal(r1.strikes[0].substituted, true, 'first lethal hit leaves 1 HP');
   assert.equal(r1.defender.subUsed, true);
+  assert.equal(r1.defender.rage, true);
   // Only once: a second lethal hit in the same combat (Sasuke's double attack) still lands.
   if (r1.strikes.length > 1 && r1.strikes.at(-1).by === 'a') assert.equal(r1.defender.hpAfter, 0);
 });

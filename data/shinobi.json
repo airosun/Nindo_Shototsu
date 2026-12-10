@@ -47,8 +47,8 @@
    },
    "technique": {
     "name": "Never Give Up",
-    "desc": "Once per match, survive a lethal hit with 1 HP.",
-    "type": "substitution"
+    "desc": "Once per match, survive a lethal hit with 1 HP, then Atk/Spd +5 for the rest of the match.",
+    "type": "neverGiveUp"
    },
    "aura": {
     "name": "Will of the Leaf",
@@ -63,14 +63,14 @@
    "id": "sasuke",
    "name": "Sasuke",
    "sprite": "sasuke-shippuden-face.webp",
-   "moveType": "standard",
+   "moveType": "swift",
    "range": 1,
    "style": "nin",
    "nature": "lightning",
-   "hp": 39,
-   "atk": 50,
-   "spd": 38,
-   "def": 23,
+   "hp": 37,
+   "atk": 48,
+   "spd": 37,
+   "def": 22,
    "res": 26,
    "jutsu": {
     "name": "Chidori",
@@ -105,7 +105,7 @@
    "technique": {
     "name": "Chidori Stream",
     "desc": "Can counter-attack at any range.",
-    "type": "mod",
+    "type": "counterAny",
     "mods": [
      {
       "when": "defend",
@@ -154,14 +154,10 @@
     "amount": 12
    },
    "technique": {
-    "name": "Medic's Recovery",
-    "desc": "Heal 6 HP after combat.",
-    "type": "mod",
-    "mods": [
-     {
-      "heal": 6
-     }
-    ]
+    "name": "Hundred Healings Seal",
+    "desc": "Start of each turn: heal 8 HP.",
+    "type": "regen",
+    "amount": 8
    }
   },
   {
@@ -208,10 +204,9 @@
     ]
    },
    "technique": {
-    "name": "Ninken Tracking",
-    "desc": "Sensor: reveals enemy Intel within 2 tiles.",
-    "type": "sensor",
-    "radius": 2
+    "name": "Copy Ninja",
+    "desc": "In combat, also uses the foe's Jutsu effect as his own.",
+    "type": "copyJutsu"
    },
    "aura": {
     "name": "Team Leader",
@@ -275,6 +270,11 @@
       }
      }
     ]
+   },
+   "technique": {
+    "name": "Shadow Stitching",
+    "desc": "After he attacks, the foe can't move on its next action.",
+    "type": "bind"
    }
   },
   {
@@ -307,10 +307,11 @@
     "pct": 50
    },
    "technique": {
-    "name": "Byakugan",
-    "desc": "Sensor: reveals enemy Intel within 2 tiles.",
+    "name": "Byakugan · Chakra Point Strike",
+    "desc": "Sensor (2 tiles). After she lands a hit, the foe's Atk is −5 until the end of its next action.",
     "type": "sensor",
-    "radius": 2
+    "radius": 2,
+    "chakraBlock": 5
    },
    "aura": {
     "name": "Guardian's Resolve",
@@ -353,15 +354,10 @@
    },
    "technique": {
     "name": "Byakugan · Rotation",
-    "desc": "Sensor (2 tiles). Can counter-attack at any range.",
+    "desc": "Sensor (2 tiles). Foes can't make a double attack against him.",
     "type": "sensor",
     "radius": 2,
-    "mods": [
-     {
-      "when": "defend",
-      "counterAny": true
-     }
-    ]
+    "noFoeFollowUp": true
    }
   },
   {
@@ -411,6 +407,12 @@
       }
      }
     ]
+   },
+   "technique": {
+    "name": "Leaf Whirlwind Flurry",
+    "desc": "Makes a double attack with only 3 more Spd (instead of 5).",
+    "type": "quickStrikes",
+    "threshold": 3
    }
   },
   {
@@ -446,7 +448,7 @@
     "pct": 70
    },
    "stance": {
-    "name": "Shield of Sand",
+    "name": "Sand Armor",
     "desc": "When attacked: Def +6, Res +4.",
     "mods": [
      {
@@ -457,6 +459,11 @@
       }
      }
     ]
+   },
+   "technique": {
+    "name": "Shield of Sand",
+    "desc": "At full HP, he can't be KO'd in one combat (survives with 1 HP).",
+    "type": "sturdy"
    }
   },
   {
@@ -502,21 +509,26 @@
       }
      }
     ]
+   },
+   "technique": {
+    "name": "Great Wind Gust",
+    "desc": "After she attacks, the foe is blown back 1 tile (not Heavy units).",
+    "type": "push"
    }
   },
   {
    "id": "kankuro",
    "name": "Kankuro",
    "sprite": "kankuro-shippuden-face.webp",
-   "moveType": "standard",
+   "moveType": "heavy",
    "range": 2,
    "style": "weapon",
    "nature": "none",
-   "hp": 40,
+   "hp": 46,
    "atk": 46,
-   "spd": 27,
-   "def": 28,
-   "res": 26,
+   "spd": 22,
+   "def": 32,
+   "res": 28,
    "jutsu": {
     "name": "Poison Blades",
     "desc": "When attacking: foe Def −5.",
@@ -537,22 +549,23 @@
     "pct": 50
    },
    "technique": {
-    "name": "Puppet Decoy",
-    "desc": "Once per match, survive a lethal hit with 1 HP.",
-    "type": "substitution"
+    "name": "Salamander Shield",
+    "desc": "Takes 5 less damage from each close-range (Range 1) hit.",
+    "type": "antiMelee",
+    "amount": 5
    }
   },
   {
    "id": "itachi",
    "name": "Itachi",
    "sprite": "itachi-face.webp",
-   "moveType": "swift",
+   "moveType": "standard",
    "range": 2,
    "style": "gen",
    "nature": "fire",
-   "hp": 36,
-   "atk": 44,
-   "spd": 33,
+   "hp": 37,
+   "atk": 46,
+   "spd": 35,
    "def": 20,
    "res": 28,
    "jutsu": {
@@ -577,8 +590,8 @@
    },
    "technique": {
     "name": "Crow Clone",
-    "desc": "Once per match, survive a lethal hit with 1 HP.",
-    "type": "substitution"
+    "desc": "Once per match, the first hit he takes deals no damage.",
+    "type": "crowClone"
    }
   },
   {
@@ -622,6 +635,11 @@
       }
      }
     ]
+   },
+   "technique": {
+    "name": "Chakra Feast",
+    "desc": "Each hit he lands stops the foe's Ultimate from charging.",
+    "type": "chakraFeast"
    }
   },
   {
@@ -632,8 +650,8 @@
    "range": 2,
    "style": "nin",
    "nature": "earth",
-   "hp": 38,
-   "atk": 48,
+   "hp": 37,
+   "atk": 47,
    "spd": 30,
    "def": 18,
    "res": 26,
@@ -659,7 +677,7 @@
    "technique": {
     "name": "Art Is an Explosion",
     "desc": "When attacking, the foe can't counter-attack.",
-    "type": "mod",
+    "type": "noCounter",
     "mods": [
      {
       "when": "initiate",
@@ -672,15 +690,15 @@
    "id": "sasori",
    "name": "Sasori",
    "sprite": "sasori-face.webp",
-   "moveType": "heavy",
+   "moveType": "standard",
    "range": 2,
    "style": "weapon",
    "nature": "none",
-   "hp": 48,
-   "atk": 49,
-   "spd": 20,
-   "def": 38,
-   "res": 28,
+   "hp": 40,
+   "atk": 47,
+   "spd": 26,
+   "def": 28,
+   "res": 26,
    "jutsu": {
     "name": "Hiruko's Tail",
     "desc": "When attacking: foe Def −4.",
@@ -711,6 +729,12 @@
       }
      }
     ]
+   },
+   "technique": {
+    "name": "Poison Puppetry",
+    "desc": "After he attacks, the foe takes 7 poison damage at the start of the next turn (never below 1 HP).",
+    "type": "poison",
+    "amount": 7
    }
   },
   {
@@ -721,8 +745,8 @@
    "range": 1,
    "style": "tai",
    "nature": "none",
-   "hp": 42,
-   "atk": 40,
+   "hp": 44,
+   "atk": 41,
    "spd": 30,
    "def": 24,
    "res": 28,
@@ -746,7 +770,7 @@
    },
    "technique": {
     "name": "Sensory Mastery",
-    "desc": "Sensor: reveals enemy Intel within 3 tiles.",
+    "desc": "Sensor with the widest range: reveals enemy Intel within 3 tiles.",
     "type": "sensor",
     "radius": 3
    },

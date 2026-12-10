@@ -72,7 +72,7 @@ test('collecting real Intel scores; a decoy scores nothing; all 3 real wins inst
 });
 
 test('sensors reveal from 2 tiles away', () => {
-  const m = battleMatch({ firstSeat: 0 });
+  const m = battleMatch({ firstSeat: 0, cells: [['naruto', 'hinata', 'sakura', 'kakashi'], ['gaara', 'temari', 'kankuro', 'shikamaru']] });
   rig(m);
   const sensor = m.units.find(u => u.seat === 0 && u.sensor);
   sensor.r = 6; sensor.c = 4; // 2 below the scroll at (4,4)

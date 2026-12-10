@@ -101,6 +101,11 @@ function renderLobby() {
 let selected = null; // uid of the shinobi being moved
 let target = null;   // "r,c" chosen for it, waiting for Confirm
 let inspect = null;  // uid shown in the info panel
+let attackTarget = null; // enemy uid picked for the selected shinobi
+let showDanger = false;
+let seenCombat = 0;
+const NATURE = { fire: 'Fire', wind: 'Wind', lightning: 'Lightning', earth: 'Earth', water: 'Water', none: 'No nature' };
+const STYLE = { tai: 'Taijutsu', weapon: 'Weapon', nin: 'Ninjutsu', gen: 'Genjutsu' };
 
 const MOVE_NAMES = { standard: 'Standard', swift: 'Swift', aerial: 'Aerial', heavy: 'Heavy' };
 const COLS = 'ABCDEFGH';
@@ -109,7 +114,8 @@ const tileLabel = (r, c) => (view.you === 0 ? `${COLS[c]}${10 - r}` : `${COLS[7 
 function renderMatch() {
   const m = view.match;
   const myPhase = m.phase === 'battle' && m.activeSeat === view.you;
-  if (!myPhase || (selected && !m.options[selected])) { selected = null; target = null; }
+  if (!myPhase || (selected && !m.options[selected])) { selected = null; target = null; attackTarget = null; }
+  if (inspect && !m.units.some(u => u.uid === inspect && u.hp > 0)) inspect = null;
   const flip = view.you === 1; // each player sees their own side at the bottom
   const rows = [...Array(m.map.rows).keys()];
   const cols = [...Array(m.map.cols).keys()];
@@ -118,8 +124,15 @@ function renderMatch() {
   const fromBack = (r, seat) => (seat === 0 ? m.map.rows - 1 - r : r);
   const unitAt = new Map(m.units.filter(u => u.hp > 0).map(u => [`${u.r},${u.c}`, u]));
   const opt = selected ? m.options[selected] : null;
-  const moveSet = new Set(opt?.moves || []);
-  const atkSet = new Set(opt?.attacks || []);
+  // Range preview: the selected shinobi, or else whichever unit is being inspected.
+  const previewUid = selected || inspect;
+  const preview = previewUid ? m.reach[previewUid] : null;
+  const moveSet = new Set(preview?.moves || []);
+  const atkSet = new Set((preview?.threat || []).filter(k => !moveSet.has(k)));
+  const faint = !selected; // inspecting only: lighter colours
+  const dangerSet = new Set();
+  if (showDanger) for (const u of m.units) if (u.hp > 0 && u.seat !== view.you) for (const k of m.reach[u.uid].threat) dangerSet.add(k);
+  const targetable = new Set(Object.keys(opt?.targets || {}));
 
   const tiles = order.map(r => colOrder.map(c => {
     const k = `${r},${c}`;
@@ -131,8 +144,9 @@ function renderMatch() {
     else if (theirs <= 1) cls.push('zone-deploy-enemy');
     else if (mine <= 4) cls.push('zone-intel-own');
     if (mine === 4) cls.push('front');
-    if (moveSet.has(k)) cls.push('can-move');
-    if (atkSet.has(k)) cls.push('can-attack');
+    if (moveSet.has(k)) cls.push(faint ? 'see-move' : 'can-move');
+    if (atkSet.has(k)) cls.push(faint ? 'see-attack' : 'can-attack');
+    if (dangerSet.has(k)) cls.push('danger');
     if (target === k) cls.push('target');
     let u = unitAt.get(k);
     if (selected && target) {
@@ -140,7 +154,7 @@ function renderMatch() {
       if (u === sel && target !== k) u = null; // it's shown at the target instead
       if (target === k) u = sel;
     }
-    const unit = u ? `<div class="unit ${u.seat === view.you ? 'own' : 'enemy'} ${u.acted ? 'acted' : ''} ${u.uid === selected ? 'sel' : ''}">
+    const unit = u ? `<div class="unit ${u.seat === view.you ? 'own' : 'enemy'} ${u.acted ? 'acted' : ''} ${u.uid === selected ? 'sel' : ''} ${targetable.has(u.uid) ? 'targetable' : ''} ${u.uid === attackTarget ? 'aimed' : ''}" data-uid="${u.uid}">
         <img src="sprites/${esc(u.sprite)}" alt="${esc(u.name)}" draggable="false">
         ${u.leader ? '<span class="crown" title="Cell Leader">★</span>' : ''}
         <span class="hpbar"><i style="width:${Math.round((u.hp / u.maxHp) * 100)}%"></i></span>
@@ -157,11 +171,23 @@ function renderMatch() {
     bar = `<div class="result ${res.toLowerCase()}">${res}</div><button class="primary" id="leave2">Back to title</button>`;
   } else if (!myPhase) {
     bar = `<div class="phase enemy">${esc(opp?.name)}'s phase…</div>`;
+  } else if (sel && attackTarget) {
+    const foe = m.units.find(x => x.uid === attackTarget);
+    const f = opt.targets[attackTarget].forecast;
+    const tag = side => (side.effective ? ' <span class="eff">Effective!</span>' : side.edge > 0 ? ' <span class="adv">▲ Nature</span>' : side.edge < 0 ? ' <span class="dis">▼ Nature</span>' : '');
+    bar = `<div class="forecast">
+        <div class="fside own"><b>${esc(sel.name)}</b><div class="hpline">${sel.hp} → <b class="${f.attacker.hpAfter === 0 ? 'ko' : ''}">${f.attacker.hpAfter}</b></div>
+          <div class="dmg">${f.attacker.dmg}${f.attacker.hits > 1 ? ' ×2' : ''}${tag(f.attacker)}</div></div>
+        <div class="vs">VS</div>
+        <div class="fside enemy"><b>${esc(foe.name)}</b><div class="hpline">${foe.hp} → <b class="${f.defender.hpAfter === 0 ? 'ko' : ''}">${f.defender.hpAfter}</b></div>
+          <div class="dmg">${f.counters ? `${f.defender.dmg}${f.defender.hits > 1 ? ' ×2' : ''}${tag(f.defender)}` : '<span class="muted">No counter</span>'}</div></div>
+      </div>
+      <button class="danger" id="attack">Attack</button><button class="ghost" id="cancel">Cancel</button>`;
   } else if (sel && target) {
     bar = `<div class="phase own">Move ${esc(sel.name)} to ${tileLabel(...target.split(',').map(Number))}?</div>
       <button class="primary" id="confirm">Wait here</button><button class="ghost" id="cancel">Cancel</button>`;
   } else if (sel) {
-    bar = `<div class="phase own">Pick a blue tile for ${esc(sel.name)}.</div><button class="ghost" id="cancel">Cancel</button>`;
+    bar = `<div class="phase own">Pick a blue tile${targetable.size ? ' or an enemy to attack' : ''} for ${esc(sel.name)}.</div><button class="ghost" id="cancel">Cancel</button>`;
   } else {
     bar = `<div class="phase own">Your phase: pick a shinobi.</div><button class="ghost" id="end">End Action</button>`;
   }
@@ -176,20 +202,44 @@ function renderMatch() {
       <div class="hud">
         <span class="pill">vs <b>${esc(opp?.name)}</b></span>
         <span class="pill">Turn <b>${m.turn}</b> / ${m.maxTurns}</span>
-        <span class="pill">${esc(m.map.name)}</span>
+        <span class="pill">KOs <b>${m.score[view.you].ko}</b> – ${m.score[1 - view.you].ko}</span>
+        <button class="pill toggle ${showDanger ? 'on' : ''}" id="danger">Danger zone</button>
       </div>
       <div class="actionbar">${bar}</div>
       <div class="board">${tiles}</div>
       ${info ? `<div class="card info"><img src="sprites/${esc(info.sprite)}" alt="">
         <div><b>${esc(info.name)}</b>${info.leader ? ' <span class="muted small">★ Cell Leader</span>' : ''}
-        <div class="small muted">${info.seat === view.you ? 'Your cell' : 'Enemy cell'} · HP ${info.hp}/${info.maxHp} · ${MOVE_NAMES[info.moveType]} (Move ${info.move}) · Range ${info.range}${info.acted ? ' · Done this turn' : ''}</div></div></div>` : ''}
+        <div class="small muted">${info.seat === view.you ? 'Your cell' : 'Enemy cell'} · ${MOVE_NAMES[info.moveType]} (Move ${info.move}) · Range ${info.range} · ${STYLE[info.style]} · ${NATURE[info.nature]}${info.acted ? ' · Done this turn' : ''}</div>
+        <div class="stats"><span>HP <b>${info.hp}</b>/${info.maxHp}</span><span>Atk <b>${info.atk}</b></span><span>Spd <b>${info.spd}</b></span><span>Def <b>${info.def}</b></span><span>Res <b>${info.res}</b></span></div></div></div>` : ''}
       <ul class="log card">${lastLog}</ul>
     </div></div>`;
 
+  if (m.lastCombat && m.lastCombat.seq !== seenCombat) {
+    seenCombat = m.lastCombat.seq;
+    const total = by => m.lastCombat.strikes.filter(x => x.by === by).reduce((n, x) => n + x.dmg, 0);
+    const pop = (uid, n) => {
+      const unitEl = app.querySelector(`.unit[data-uid="${uid}"]`);
+      const tile = unitEl?.parentElement || null;
+      if (!tile) return;
+      unitEl.classList.add('hit');
+      const el = document.createElement('span');
+      el.className = 'popdmg';
+      el.textContent = `-${n}`;
+      tile.appendChild(el);
+    };
+    pop(m.lastCombat.defender, total('a'));
+    if (m.lastCombat.strikes.some(x => x.by === 'd')) pop(m.lastCombat.attacker, total('d'));
+  }
   document.getElementById('leave').onclick = leave;
   document.getElementById('leave2')?.addEventListener('click', leave);
   document.getElementById('end')?.addEventListener('click', () => act({ type: 'endAction' }));
-  document.getElementById('cancel')?.addEventListener('click', () => { selected = null; target = null; render(); });
+  document.getElementById('cancel')?.addEventListener('click', () => { selected = null; target = null; attackTarget = null; render(); });
+  document.getElementById('danger').onclick = () => { showDanger = !showDanger; render(); };
+  document.getElementById('attack')?.addEventListener('click', () => {
+    const [r, c] = target.split(',').map(Number);
+    act({ type: 'move', uid: selected, r, c, attack: attackTarget });
+    selected = null; target = null; attackTarget = null;
+  });
   document.getElementById('confirm')?.addEventListener('click', () => {
     const [r, c] = target.split(',').map(Number);
     act({ type: 'move', uid: selected, r, c });
@@ -200,12 +250,23 @@ function renderMatch() {
     if (!tile) return;
     const k = tile.dataset.k;
     const u = unitAt.get(k);
+    if (myPhase && selected && u && opt.targets[u.uid]) {
+      // Attack: strike from the chosen tile if it works, else from where it stands, else the first tile that does.
+      const from = opt.targets[u.uid].from;
+      const sel = m.units.find(x => x.uid === selected);
+      attackTarget = u.uid;
+      target = from.includes(target) ? target : from.includes(`${sel.r},${sel.c}`) ? `${sel.r},${sel.c}` : from[0];
+      inspect = u.uid;
+      return render();
+    }
     if (u) inspect = u.uid;
     if (myPhase) {
-      if (selected && moveSet.has(k)) target = k;
-      else if (u && m.options[u.uid]) { selected = u.uid; target = null; }
-      else if (!u) { selected = null; target = null; }
-    }
+      if (selected && moveSet.has(k) && !(u && u.uid !== selected)) {
+        target = k;
+        if (attackTarget && !opt.targets[attackTarget].from.includes(k)) attackTarget = null;
+      } else if (u && m.options[u.uid]) { selected = u.uid; target = null; attackTarget = null; }
+      else if (!u) { selected = null; target = null; attackTarget = null; }
+    } else if (!u) inspect = null;
     render();
   };
 }

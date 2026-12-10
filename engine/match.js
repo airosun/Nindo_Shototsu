@@ -1,6 +1,7 @@
 // Match state and rules. Phase 2: deployment, movement, alternating single-unit phases, End Action, turn limit.
 import { readFileSync } from 'node:fs';
 import { loadMap, reachable, attackTiles, key, MOVE_TYPES } from './grid.js';
+import { simulate, distance } from './combat.js';
 
 const ROSTER = JSON.parse(readFileSync(new URL('../data/shinobi.json', import.meta.url), 'utf8'));
 const BY_ID = new Map(ROSTER.shinobi.map(s => [s.id, s]));
@@ -28,7 +29,9 @@ export function createMatch({ mapId, cells = ROSTER.placeholderCells, firstSeat 
       units.push({
         uid: `${seat}-${id}`, id, seat, name: s.name, sprite: s.sprite,
         moveType: s.moveType, move: MOVE_TYPES[s.moveType].move, range: s.range,
-        hp: s.hp, maxHp: s.hp, r, c, acted: false, leader: i === 0,
+        style: s.style, nature: s.nature,
+        hp: s.hp, maxHp: s.hp, atk: s.atk, spd: s.spd, def: s.def, res: s.res,
+        r, c, acted: false, leader: i === 0,
       });
     });
   });
@@ -53,9 +56,11 @@ export function legalMoves(m, seat) {
   const out = [{ type: 'endAction' }];
   for (const u of alive(m, seat)) {
     if (u.acted) continue;
+    const foes = alive(m, 1 - seat);
     for (const k of reachable(m.map, m.units, u).keys()) {
       const [r, c] = k.split(',').map(Number);
       out.push({ type: 'move', uid: u.uid, r, c });
+      for (const f of foes) if (distance({ r, c }, f) === u.range) out.push({ type: 'move', uid: u.uid, r, c, attack: f.uid });
     }
   }
   return out;
@@ -75,9 +80,18 @@ export function applyIntent(m, seat, intent) {
     if (u.acted) throw new Error(`${u.name} has already acted this turn.`);
     const r = Number(intent.r), c = Number(intent.c);
     if (!reachable(m.map, m.units, u).has(key(r, c))) throw new Error(`${u.name} can't reach that tile.`);
+    let foe = null;
+    if (intent.attack) {
+      foe = m.units.find(x => x.uid === intent.attack);
+      if (!foe || foe.seat === seat || foe.hp <= 0) throw new Error('That is not an enemy you can attack.');
+      if (distance({ r, c }, foe) !== u.range) throw new Error(`${foe.name} is out of ${u.name}'s range from there.`);
+    }
     const stayed = u.r === r && u.c === c;
     u.r = r; u.c = c; u.acted = true;
-    m.log.push(stayed ? `${who(seat)}: ${u.name} waits.` : `${who(seat)}: ${u.name} moves to #${r},${c}#.`);
+    if (!stayed) m.log.push(`${who(seat)}: ${u.name} moves to #${r},${c}#.`);
+    if (foe) resolveCombat(m, u, foe);
+    else if (stayed) m.log.push(`${who(seat)}: ${u.name} waits.`);
+    if (checkWipe(m)) return;
   } else if (intent?.type === 'endAction') {
     for (const u of alive(m, seat)) u.acted = true;
     m.log.push(`${who(seat)} ends their action.`);
@@ -85,6 +99,32 @@ export function applyIntent(m, seat, intent) {
     throw new Error('Unknown action.');
   }
   advance(m);
+}
+
+function resolveCombat(m, u, foe) {
+  const res = simulate(u, foe);
+  const parts = res.strikes.map(st => (st.by === 'a' ? `${u.name} hits for ${st.dmg}` : `${foe.name} counters for ${st.dmg}`));
+  m.log.push(`@${u.seat}: ${u.name} attacks ${foe.name}. ${parts.join(', ')}.`);
+  u.hp = res.attacker.hpAfter;
+  foe.hp = res.defender.hpAfter;
+  for (const x of [foe, u]) {
+    if (x.hp > 0) continue;
+    const pts = x.leader ? 2 : 1;
+    m.score[1 - x.seat].ko += pts;
+    m.log.push(`${x.name}${x.leader ? ' (Cell Leader)' : ''} is KO'd! @${1 - x.seat} +${pts} KO point${pts > 1 ? 's' : ''}.`);
+  }
+  m.lastCombat = { attacker: u.uid, defender: foe.uid, strikes: res.strikes, seq: (m.lastCombat?.seq || 0) + 1 };
+}
+
+/** Instant win when a cell is wiped out. */
+function checkWipe(m) {
+  const down = [0, 1].filter(s => alive(m, s).length === 0);
+  if (!down.length) return false;
+  m.phase = 'over';
+  m.endReason = 'wipe';
+  m.winner = down.length === 2 ? null : 1 - down[0];
+  m.log.push(m.winner === null ? 'Both cells are wiped out: draw.' : `@${m.winner} wipes out the enemy cell and wins!`);
+  return true;
 }
 
 /** Passes play to whoever can act next, ending the turn (and maybe the match) when nobody can. */
@@ -105,8 +145,12 @@ export function finish(m, reason) {
   m.phase = 'over';
   m.endReason = reason;
   const leaderUp = s => (alive(m, s).some(u => u.leader) ? 1 : 0);
-  const hpLeft = s => alive(m, s).reduce((n, u) => n + u.hp, 0);
-  const checks = [s => m.score[s].intel, s => m.score[s].ko, leaderUp, hpLeft];
+  // HP left as a share of the cell's total max HP, so a bulkier cell doesn't win just for being bigger.
+  const hpShare = s => {
+    const cell = m.units.filter(u => u.seat === s);
+    return cell.reduce((n, u) => n + Math.max(0, u.hp), 0) / cell.reduce((n, u) => n + u.maxHp, 0);
+  };
+  const checks = [s => m.score[s].intel, s => m.score[s].ko, leaderUp, hpShare];
   m.winner = null;
   for (const f of checks) {
     const a = f(0), b = f(1);
@@ -126,18 +170,31 @@ export function matchView(m, seat) {
   const enemyIntel = m.intel[enemy]
     .filter(i => i.revealed || i.collected)
     .map(i => ({ r: i.r, c: i.c, revealed: true, collected: i.collected, ...(i.collected ? { decoy: i.decoy } : {}) }));
+  // Every living unit's move tiles and threat range (for range previews and the danger zone).
+  const reach = {};
+  for (const u of m.units.filter(x => x.hp > 0)) {
+    const moves = [...reachable(m.map, m.units, u).keys()];
+    reach[u.uid] = { moves, threat: [...attackTiles(m.map, moves, u.range)] };
+  }
+  // For the active seat: which enemies each ready unit can attack, from which tiles, and the forecast.
   const options = {};
   if (m.phase === 'battle' && m.activeSeat === seat) {
     for (const u of alive(m, seat)) {
       if (u.acted) continue;
-      const moves = [...reachable(m.map, m.units, u).keys()];
-      const attacks = [...attackTiles(m.map, moves, u.range)].filter(k => !moves.includes(k));
-      options[u.uid] = { moves, attacks };
+      const targets = {};
+      for (const f of alive(m, enemy)) {
+        const from = reach[u.uid].moves.filter(k => {
+          const [r, c] = k.split(',').map(Number);
+          return distance({ r, c }, f) === u.range;
+        });
+        if (from.length) targets[f.uid] = { from, forecast: simulate(u, f, { r: f.r + u.range, c: f.c }) };
+      }
+      options[u.uid] = { moves: reach[u.uid].moves, targets };
     }
   }
   return {
     phase: m.phase, map: m.map, turn: m.turn, maxTurns: m.maxTurns,
-    activeSeat: m.activeSeat, units: m.units, options,
+    activeSeat: m.activeSeat, units: m.units, options, reach, lastCombat: m.lastCombat || null,
     intel: { own: ownIntel, enemy: enemyIntel },
     score: m.score, log: m.log.slice(-30), winner: m.winner, endReason: m.endReason,
   };

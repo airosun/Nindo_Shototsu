@@ -24,6 +24,7 @@ npm test
 | `server/rooms.js` | Room codes, seats, reconnect tokens, CPU seat |
 | `engine/grid.js` | Map loading, zones, terrain costs, reachable tiles, attack ranges |
 | `engine/match.js` | Turn and phase rules, End Action, turn limit and tiebreakers, per-seat view |
+| `engine/combat.js` | Damage formula, nature cycle, strike order, forecasts |
 | `engine/cpu.js` | CPU opponent (sends the same intents a player would) |
 | `data/shinobi.json` | Roster data (placeholder cells for now) |
 | `data/maps.json` | Maps: the top half is written, the bottom half is the top rotated 180° |
@@ -33,7 +34,7 @@ npm test
 
 1. Archive and scaffold ✅
 2. Grid and movement + CPU v1 ✅
-3. Combat + CPU v2
+3. Combat + CPU v2 ✅
 4. Intel (with decoys) + CPU v3
 5. Cell Leader and kits
 6. Polish and playtest

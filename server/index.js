@@ -4,7 +4,8 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Server } from 'socket.io';
-import { RoomManager, viewFor } from './rooms.js';
+import { RoomManager, viewFor, MAP_LIST } from './rooms.js';
+import { ROSTER_LIST, LEADER_SKILLS, RULES } from '../engine/match.js';
 
 const ROOT = join(fileURLToPath(new URL('..', import.meta.url)), 'public');
 const PORT = process.env.PORT || 3000;
@@ -18,6 +19,10 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://x');
     if (url.pathname === '/healthz') { res.writeHead(200); return res.end('ok'); }
+    if (url.pathname === '/api/roster') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ roster: ROSTER_LIST, leaderSkills: LEADER_SKILLS, maps: MAP_LIST, rules: RULES }));
+    }
     const p = normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, '');
     if (p.includes('..')) { res.writeHead(400); return res.end('bad path'); }
     let file = join(ROOT, p || 'index.html');

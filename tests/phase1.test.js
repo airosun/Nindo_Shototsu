@@ -32,7 +32,7 @@ test("a seat never sees the enemy's hidden Intel, and a revealed decoy looks rea
   assert.equal(matchView(m, 1).intel.own.length, 2);
 });
 
-test('rooms: create, join, both ready starts a 7-turn match; tokens stay on the server', () => {
+test('rooms: create, join, both ready starts a 10-turn match; tokens stay on the server', () => {
   const rm = new RoomManager();
   const { room, token } = rm.create('Naruto');
   rm.join(room.code, 'Sasuke');
@@ -46,7 +46,7 @@ test('rooms: create, join, both ready starts a 7-turn match; tokens stay on the 
   assert.equal(room.status, 'waiting');
   rm.act(room, 1, { type: 'ready' });
   assert.equal(room.status, 'playing');
-  assert.equal(room.match.maxTurns, 7);
+  assert.equal(room.match.maxTurns, 10);
   assert.equal(rm.resume(room.code, token).seat, 0);
   assert.ok(!JSON.stringify(viewFor(room, 1)).includes(token));
 });

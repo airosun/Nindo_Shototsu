@@ -6,7 +6,7 @@ import { MAP_IDS } from '../engine/grid.js';
 
 const args = Object.fromEntries(process.argv.slice(2).map(a => (a.startsWith('--') ? a.slice(2).split('=') : ['games', a])));
 const N = Number(args.games || 300);
-const maxTurns = Number(args.turns || 7);
+const maxTurns = Number(args.turns || 10);
 const maps = args.map ? [args.map] : MAP_IDS;
 
 const ends = { intel: 0, wipe: 0, time: 0 };

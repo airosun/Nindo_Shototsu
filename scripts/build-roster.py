@@ -87,12 +87,12 @@ roster=[
    aura=dict(name='Chakra Sharing',desc='Allies within 2 tiles: Res +3 in combat.',range=2,stats=dict(res=3))),
 ]
 leader=[
- dict(id='will-of-fire',name='Will of Fire',desc='Start of turns 2–7: the leader and allies within 2 tiles get Atk/Spd/Def/Res +4 for the turn.'),
+ dict(id='will-of-fire',name='Will of Fire',desc='Start of turns 2–10: the leader and allies within 2 tiles get Atk/Spd/Def/Res +4 for the turn.'),
  dict(id='sensory-network',name='Sensory Network',desc='The leader reveals enemy Intel within 3 tiles.'),
  dict(id='shadow-clone-feint',name='Shadow Clone Feint',desc='Once per match, after the leader acts, it can act again that turn.'),
- dict(id='body-flicker',name='Body Flicker Formation',desc='Start of turns 2–7: allies next to the leader get +1 Move for the turn.'),
+ dict(id='body-flicker',name='Body Flicker Formation',desc='Start of turns 2–10: allies next to the leader get +1 Move for the turn.'),
  dict(id='interrogation',name='Interrogation',desc='When the leader KOs a foe, a random hidden enemy scroll is revealed.'),
- dict(id='chakra-transfer',name='Chakra Transfer',desc="Start of turns 2–7: every ally's Ultimate cooldown goes down by 1."),
+ dict(id='chakra-transfer',name='Chakra Transfer',desc="Start of turns 2–10: every ally's Ultimate cooldown goes down by 1."),
  dict(id='barrier-team',name='Barrier Team',desc="Your scrolls can't be collected in the same turn they're revealed."),
 ]
 out=dict(_notes="Launch roster. Stats on a FEH-like scale. style: tai/weapon hit Def, nin/gen hit Res. Kit mods apply in combat: when = initiate | defend | always; self/foe stat changes; noCounter, counterAny, targetLower, heal (after combat), cond.hpBelowPct. Ultimate types: strike (bonus % of Atk, optional drainPct) and guard (cut % of one hit's damage); cooldown drops by 1 for each hit dealt or taken.",

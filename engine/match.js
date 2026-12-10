@@ -19,7 +19,7 @@ export function teamProblem(team) {
   return null;
 }
 
-export const RULES = { maxTurns: 7, cellSize: 4, realScrolls: 3, decoys: 1 };
+export const RULES = { maxTurns: 10, cellSize: 4, realScrolls: 3, decoys: 1 };
 
 // Seat 0's starting tiles (bottom); seat 1 gets the same tiles rotated 180°.
 const DEPLOY_SEAT0 = [[9, 2], [9, 5], [8, 3], [8, 4]];
@@ -230,6 +230,11 @@ export function replayFrames(m) {
 
 function applyIntentInner(m, seat, intent) {
   if (m.phase === 'over') throw new Error('The match is over.');
+  if (intent?.type === 'surrender') {
+    m.phase = 'over'; m.endReason = 'surrender'; m.winner = 1 - seat;
+    m.log.push(`@${seat} surrenders. @${1 - seat} wins!`);
+    return;
+  }
   // Log tokens: @N = seat N's name, #r,c# = a tile; each client fills these in from its own side.
   const who = n => `@${n}`;
   if (m.phase === 'setup') {

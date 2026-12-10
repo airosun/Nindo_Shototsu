@@ -63,13 +63,13 @@ test("illegal moves are refused and the view only offers the active seat's optio
   assert.equal(Object.keys(matchView(m, 0).options).length, 4);
 });
 
-test('two CPUs finish a 7-turn match without an illegal move', () => {
+test('two CPUs finish a 10-turn match without an illegal move', () => {
   for (let g = 0; g < 20; g++) {
     const m = battleMatch();
     const cpus = [createCpu(0), createCpu(1)];
     let steps = 0;
     while (m.phase !== 'over' && steps++ < 500) applyIntent(m, m.activeSeat, cpus[m.activeSeat].decideMatch(m));
     assert.equal(m.phase, 'over');
-    assert.ok(m.turn <= 7);
+    assert.ok(m.turn <= 10);
   }
 });

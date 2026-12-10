@@ -79,6 +79,16 @@ export class RoomManager {
         room.mapChoice = intent.map;
         for (const x of room.seats) if (x && !x.isCpu) x.ready = false;
         return;
+      case 'rematch': {
+        if (room.status !== 'over') throw new Error('The match is not over yet.');
+        s.rematch = true;
+        if (room.seats.every(x => x && (x.isCpu || x.rematch))) {
+          room.status = 'waiting';
+          room.match = null; room.replayCache = null;
+          for (const x of room.seats) { x.ready = false; x.rematch = false; }
+        }
+        return;
+      }
       case 'ready':
         if (room.status !== 'waiting') throw new Error('The match has already started.');
         if (!s.team) throw new Error('Pick your cell first.');
@@ -90,7 +100,7 @@ export class RoomManager {
         }
         return;
       default:
-        if (room.status !== 'playing' || !room.match) throw new Error('The match has not started.');
+        if (room.status !== 'playing' || !room.match) throw new Error(room.status === 'over' ? 'The match is over.' : 'The match has not started.');
         applyIntent(room.match, seat, intent);
         if (room.match.phase === 'over') room.status = 'over';
     }
@@ -140,7 +150,7 @@ export function viewFor(room, seat) {
     you: seat,
     status: room.status,
     // Your own team is shown in full; the opponent's stays secret until the match starts.
-    seats: room.seats.map((s, i) => (s ? { name: s.name, ready: s.ready, connected: s.connected, isCpu: s.isCpu,
+    seats: room.seats.map((s, i) => (s ? { name: s.name, ready: s.ready, connected: s.connected, isCpu: s.isCpu, rematch: !!s.rematch,
       team: i === seat ? s.team || null : s.team ? true : null } : null)),
     roster: room.status === 'waiting' ? ROSTER_LIST : undefined,
     mapChoice: room.mapChoice, mapList: MAP_LIST,

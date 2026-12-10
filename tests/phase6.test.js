@@ -46,3 +46,22 @@ test('room host picks the map; replays only after the match ends', () => {
   assert.equal(room.match.map.id, 'chunin-arena');
   assert.throws(() => rm.replay(room), /once the match ends/);
 });
+
+test('surrender ends the match for the other side; rematch reopens the lobby with teams kept', () => {
+  const rm = new RoomManager();
+  const { room } = rm.create('Host', { vsCpu: true });
+  rm.runCpu(room);
+  rm.act(room, 0, { type: 'team', cell: ['naruto', 'sasuke', 'sakura', 'kakashi'], leaderSkill: 'will-of-fire' });
+  rm.act(room, 0, { type: 'ready' });
+  rm.act(room, 0, { type: 'surrender' });
+  assert.equal(room.status, 'over');
+  assert.equal(room.match.winner, 1);
+  assert.equal(room.match.endReason, 'surrender');
+  rm.act(room, 0, { type: 'rematch' });
+  assert.equal(room.status, 'waiting');
+  assert.equal(room.seats[0].team.cell.length, 4);
+  rm.runCpu(room);
+  rm.act(room, 0, { type: 'ready' });
+  assert.equal(room.status, 'playing');
+  assert.equal(room.match.maxTurns, 10);
+});

@@ -788,7 +788,7 @@
   {
    "id": "will-of-fire",
    "name": "Will of Fire",
-   "desc": "Start of turns 2–7: the leader and allies within 2 tiles get Atk/Spd/Def/Res +4 for the turn."
+   "desc": "Start of turns 2–10: the leader and allies within 2 tiles get Atk/Spd/Def/Res +4 for the turn."
   },
   {
    "id": "sensory-network",
@@ -803,7 +803,7 @@
   {
    "id": "body-flicker",
    "name": "Body Flicker Formation",
-   "desc": "Start of turns 2–7: allies next to the leader get +1 Move for the turn."
+   "desc": "Start of turns 2–10: allies next to the leader get +1 Move for the turn."
   },
   {
    "id": "interrogation",
@@ -813,7 +813,7 @@
   {
    "id": "chakra-transfer",
    "name": "Chakra Transfer",
-   "desc": "Start of turns 2–7: every ally's Ultimate cooldown goes down by 1."
+   "desc": "Start of turns 2–10: every ally's Ultimate cooldown goes down by 1."
   },
   {
    "id": "barrier-team",

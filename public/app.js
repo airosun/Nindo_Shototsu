@@ -29,7 +29,10 @@ socket.on('connect', () => {
 });
 socket.on('room:joined', ({ code, token }) => saveSession({ code, token }));
 socket.on('room:gone', () => { saveSession(null); view = null; render(); });
-socket.on('room:state', v => { view = v; error = ''; render(); });
+socket.on('room:state', v => {
+  if (view?.status === 'over' && v.status === 'waiting') draft = null;
+  view = v; error = ''; render();
+});
 socket.on('error:msg', msg => { error = msg; render(); toast(msg); });
 socket.on('replay:data', data => { replay = { ...data, i: 0, playing: false }; render(); });
 
@@ -44,7 +47,13 @@ function leave() {
 }
 
 // ---------- screens ----------
+let page = null;     // 'howto' | 'dex' while no room is open
+let dexData = null;
+let dexPick = null;
+
 function render() {
+  if (!view && page === 'howto') return renderHowTo();
+  if (!view && page === 'dex') return renderDex();
   if (!view) return renderTitle();
   if (view.status === 'waiting') return renderLobby();
   return renderMatch();
@@ -67,6 +76,7 @@ function renderTitle() {
         <button class="primary" id="cpu">Play vs CPU</button>
         <button id="create">Create online room</button>
         <div class="join"><input id="code" maxlength="4" placeholder="CODE"><button id="join">Join</button></div>
+        <div class="row" style="justify-content:center"><button class="ghost" id="howto">How to play</button><button class="ghost" id="dex">Shinobi Dex</button></div>
       </div>
       <div class="err">${esc(error)}</div>
     </div>`;
@@ -78,6 +88,8 @@ function renderTitle() {
   document.getElementById('cpu').onclick = () => socket.emit('room:create', { name: name(), vsCpu: true });
   document.getElementById('create').onclick = () => socket.emit('room:create', { name: name() });
   document.getElementById('join').onclick = () => socket.emit('room:join', { code: document.getElementById('code').value, name: name() });
+  document.getElementById('howto').onclick = () => { page = 'howto'; render(); };
+  document.getElementById('dex').onclick = () => { page = 'dex'; render(); };
   document.getElementById('code').onkeydown = e => { if (e.key === 'Enter') document.getElementById('join').click(); };
 }
 
@@ -189,6 +201,7 @@ let attackTarget = null; // enemy uid picked for the selected shinobi
 let supportTarget = null; // ally uid picked for the selected shinobi's support jutsu
 let showDanger = false;
 let showFullLog = false;
+let confirmSurrender = false;
 let replay = null;      // { map, frames, i, playing }
 let seenCombat = 0;
 const NATURE = { fire: 'Fire', wind: 'Wind', lightning: 'Lightning', earth: 'Earth', water: 'Water', none: 'No nature' };
@@ -373,8 +386,11 @@ function renderMatch() {
   let bar;
   if (m.phase === 'over') {
     const res = m.winner === null ? 'Draw' : m.winner === view.you ? 'Victory' : 'Defeat';
-    const why = { intel: 'Full Intel', wipe: 'Wipe-out', time: 'Time-out' }[m.endReason] || '';
-    bar = `<div class="result ${res.toLowerCase()}">${res}</div><span class="pill">${why}</span><button id="replay">Watch replay</button><button class="primary" id="leave2">Back to title</button>`;
+    const why = { intel: 'Full Intel', wipe: 'Wipe-out', time: 'Time-out', surrender: 'Surrender' }[m.endReason] || '';
+    const asked = view.seats[view.you]?.rematch;
+    const theyAsked = view.seats[1 - view.you]?.rematch;
+    bar = `<div class="result ${res.toLowerCase()}">${res}</div><span class="pill">${why}</span><button id="replay">Watch replay</button>
+      <button class="primary" id="rematch" ${asked ? 'disabled' : ''}>${asked ? 'Waiting for rematch…' : theyAsked ? 'Accept rematch' : 'Rematch'}</button><button class="primary" id="leave2">Back to title</button>`;
   } else if (!myPhase) {
     bar = `<div class="phase enemy">${esc(opp?.name)}'s phase…</div>`;
   } else if (sel && supportTarget) {
@@ -428,6 +444,8 @@ function renderMatch() {
         <div class="small muted">${info.seat === view.you ? 'Your cell' : 'Enemy cell'} · ${MOVE_NAMES[info.moveType]} (Move ${info.move}) · Range ${info.range} · ${STYLE[info.style]} · ${NATURE[info.nature]}${info.acted ? ' · Done this turn' : ''}</div>
         <div class="stats"><span>HP <b>${info.hp}</b>/${info.maxHp}</span>${['atk', 'spd', 'def', 'res'].map(k => `<span>${k[0].toUpperCase() + k.slice(1)} <b>${info[k]}</b>${info.buffs?.[k] ? `<i class="buff">+${info.buffs[k]}</i>` : ''}</span>`).join('')}</div>
         <details class="kitbox"><summary class="small">Kit</summary>${kitHtml(info, info)}</details></div></div>` : ''}
+      ${m.phase !== 'over' && opp && !opp.connected && !opp.isCpu ? `<div class="card banner">${esc(opp.name)} disconnected. The match is saved; they can rejoin from the same browser.</div>` : ''}
+      ${m.phase !== 'over' ? `<button class="ghost small surrender ${confirmSurrender ? 'armed' : ''}" id="surrender">${confirmSurrender ? 'Tap again to surrender' : 'Surrender'}</button>` : ''}
       <ul class="log card ${showFullLog ? 'full' : ''}">${lastLog}<li class="logtoggle"><button class="ghost small" id="fulllog">${showFullLog ? 'Show less' : 'Full log'}</button></li></ul>
     </div></div>`;
 
@@ -454,6 +472,11 @@ function renderMatch() {
   document.getElementById('feint')?.addEventListener('click', () => act({ type: 'feint' }));
   document.getElementById('fulllog').onclick = () => { showFullLog = !showFullLog; render(); };
   document.getElementById('replay')?.addEventListener('click', () => socket.emit('replay:get'));
+  document.getElementById('rematch')?.addEventListener('click', () => { draft = null; act({ type: 'rematch' }); });
+  document.getElementById('surrender')?.addEventListener('click', () => {
+    if (confirmSurrender) { confirmSurrender = false; act({ type: 'surrender' }); }
+    else { confirmSurrender = true; render(); setTimeout(() => { confirmSurrender = false; render(); }, 3000); }
+  });
   document.getElementById('dosupport')?.addEventListener('click', () => {
     const [r, c] = target.split(',').map(Number);
     act({ type: 'move', uid: selected, r, c, support: supportTarget });
@@ -575,5 +598,57 @@ function toast(msg) {
   setTimeout(() => el.remove(), 2600);
 }
 
-document.addEventListener('click', e => { if (e.target.closest('[data-home]') && !view) render(); });
+document.addEventListener('click', e => { if (e.target.closest('[data-home]') && !view) { page = null; render(); } });
+
+function backButton() { return '<button class="ghost" id="back">Back</button>'; }
+function wireBack() { document.getElementById('back').onclick = () => { page = null; render(); }; }
+
+function renderHowTo() {
+  app.innerHTML = `
+    ${topbar(backButton())}
+    <div class="wrap"><div class="card howto">
+      <h2>How to play</h2>
+      <h3>Goal</h3>
+      <p>Two players each lead a cell of 4 shinobi on an 8 × 10 board. Win instantly by collecting all 3 of the enemy's real Intel scrolls or by KO'ing their whole cell. After 10 turns, the side with more Intel wins, then more KO points, then whoever's Cell Leader is still standing, then the higher share of HP left.</p>
+      <h3>Before the battle</h3>
+      <p>Pick 4 shinobi. The first one is your Cell Leader (★): it carries your Leader Skill and is worth 2 KO points instead of 1. Then hide 3 real scrolls and 1 decoy in your Intel zone (the 3 rows in front of your starting rows). Scrolls need a tile between them, and at least one real scroll goes on your front line.</p>
+      <h3>Turns</h3>
+      <p>Players take turns acting with one shinobi at a time. A shinobi moves (blue tiles), then attacks (red), uses a support jutsu, collects a scroll or waits. End Action passes all your remaining shinobi. When both cells have acted, the next turn starts.</p>
+      <h3>Combat</h3>
+      <p>Damage is Atk minus the foe's Def (Taijutsu and weapons) or Res (Ninjutsu and Genjutsu). Natures follow the loop Fire › Wind › Lightning › Earth › Water › Fire for ±20% Atk, and Wind hits Aerial units ×1.5. The defender counters if the attacker is within its range. A shinobi 5+ Spd faster strikes twice. The forecast shows the exact result before you confirm.</p>
+      <h3>Kits</h3>
+      <p>Every shinobi has a Jutsu and an Ultimate, plus a unique Technique, and some have a Support, Stance or Aura. Ultimates charge by 1 for every hit dealt or taken and fire on their own.</p>
+      <h3>Intel</h3>
+      <p>Enemy scrolls are hidden. End a move next to one to reveal it (Sensors reveal from farther away). Move onto a revealed scroll and choose Collect instead of attacking. A decoy looks real until it's collected, and then the action is wasted.</p>
+      <h3>Movement types</h3>
+      <p>Standard moves 2. Swift moves 3 but can't enter tall grass. Aerial moves 2 over any terrain except ruins. Heavy moves 1, isn't slowed by forest and can't be pushed. Forest costs 2 for Standard and Swift. Water and cliffs are Aerial only.</p>
+    </div></div>`;
+  wireBack();
+}
+
+async function renderDex() {
+  if (!dexData) {
+    app.innerHTML = `${topbar(backButton())}<div class="wrap"><p class="muted">Loading…</p></div>`;
+    wireBack();
+    try { dexData = await (await fetch('/api/roster')).json(); } catch { return toast('Could not load the Dex.'); }
+  }
+  const roster = dexData.roster;
+  const p = roster.find(x => x.id === dexPick) || roster[0];
+  dexPick = p.id;
+  app.innerHTML = `
+    ${topbar(backButton())}
+    <div class="wrap"><div class="lobby wide">
+      <h2 style="text-align:center">Shinobi Dex</h2>
+      <div class="roster">${roster.map(s => `
+        <button class="rcard ${s.id === p.id ? 'peek' : ''}" data-id="${s.id}"><img src="sprites/${esc(s.sprite)}" alt=""><b>${esc(s.name)}</b>
+          <span class="tags">${MOVE_ICON[s.moveType]} ${s.range === 1 ? '⚔️1' : '🎯2'} ${NATURE_ICON[s.nature]}</span></button>`).join('')}</div>
+      <div class="card info-kit"><div class="row"><img class="face" src="sprites/${esc(p.sprite)}" alt=""><div><b>${esc(p.name)}</b>
+        <div class="small muted">${MOVE_NAMES[p.moveType]} (Move ${p.moveType === 'swift' ? 3 : p.moveType === 'heavy' ? 1 : 2}) · Range ${p.range} · ${STYLE[p.style]} · ${NATURE[p.nature]}</div>
+        <div class="stats"><span>HP <b>${p.hp}</b></span><span>Atk <b>${p.atk}</b></span><span>Spd <b>${p.spd}</b></span><span>Def <b>${p.def}</b></span><span>Res <b>${p.res}</b></span></div></div></div>
+        ${kitHtml(p)}</div>
+      <div class="card"><h3>Leader Skills</h3>${dexData.leaderSkills.map(l => `<div class="kit"><b>${esc(l.name)}</b><div class="small muted">${esc(l.desc)}</div></div>`).join('')}</div>
+    </div></div>`;
+  wireBack();
+  app.querySelectorAll('.rcard').forEach(b => b.onclick = () => { dexPick = b.dataset.id; renderDex(); });
+}
 render();

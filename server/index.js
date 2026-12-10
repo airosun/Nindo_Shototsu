@@ -42,6 +42,20 @@ function broadcast(room) {
   }
 }
 
+const CPU_DELAY_MS = 900;
+/** Plays the CPU's battle moves one at a time with a short pause, so players can follow them. */
+function scheduleCpu(room) {
+  if (room.cpuTimer || !rooms.cpuIntent(room)) return;
+  room.cpuTimer = setTimeout(() => {
+    room.cpuTimer = null;
+    const intent = rooms.cpuIntent(room);
+    if (!intent) return;
+    try { rooms.act(room, room.cpu.seat, intent); } catch (e) { console.error('CPU error', e); return; }
+    broadcast(room);
+    scheduleCpu(room);
+  }, CPU_DELAY_MS);
+}
+
 function enter(socket, { room, seat, token }) {
   socket.data.code = room.code;
   socket.data.seat = seat;
@@ -50,6 +64,7 @@ function enter(socket, { room, seat, token }) {
   socket.emit('room:joined', { code: room.code, seat, token });
   rooms.runCpu(room);
   broadcast(room);
+  scheduleCpu(room);
 }
 
 io.on('connection', socket => {
@@ -70,6 +85,7 @@ io.on('connection', socket => {
     rooms.act(room, socket.data.seat, intent);
     rooms.runCpu(room);
     broadcast(room);
+    scheduleCpu(room);
   }));
   socket.on('room:leave', () => leave(socket));
   socket.on('disconnect', () => leave(socket));

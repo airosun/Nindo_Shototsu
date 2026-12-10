@@ -1,0 +1,17 @@
+{
+  "_notes": "Placeholder cells for phase 2. Full stats and kits arrive in phases 3 and 5. moveType: standard | swift | aerial | heavy. range: 1 or 2.",
+  "shinobi": [
+    { "id": "naruto", "name": "Naruto", "sprite": "naruto-shippuden-face.webp", "moveType": "standard", "range": 1, "hp": 40 },
+    { "id": "sasuke", "name": "Sasuke", "sprite": "sasuke-shippuden-face.webp", "moveType": "standard", "range": 1, "hp": 37 },
+    { "id": "sakura", "name": "Sakura", "sprite": "sakura-shippuden-face.webp", "moveType": "standard", "range": 1, "hp": 38 },
+    { "id": "kakashi", "name": "Kakashi", "sprite": "kakashi-face.webp", "moveType": "swift", "range": 2, "hp": 36 },
+    { "id": "shikamaru", "name": "Shikamaru", "sprite": "shikamaru-shippuden-face.webp", "moveType": "standard", "range": 2, "hp": 35 },
+    { "id": "rock-lee", "name": "Rock Lee", "sprite": "rock-lee-shippuden-face.webp", "moveType": "swift", "range": 1, "hp": 39 },
+    { "id": "gaara", "name": "Gaara", "sprite": "gaara-shippuden-face.webp", "moveType": "aerial", "range": 2, "hp": 38 },
+    { "id": "deidara", "name": "Deidara", "sprite": "deidara-face.webp", "moveType": "aerial", "range": 2, "hp": 34 }
+  ],
+  "placeholderCells": [
+    ["naruto", "sasuke", "sakura", "kakashi"],
+    ["shikamaru", "rock-lee", "gaara", "deidara"]
+  ]
+}

@@ -22,16 +22,17 @@ npm test
 | --- | --- |
 | `server/index.js` | Static files, Socket.IO, broadcasts a filtered view to each seat |
 | `server/rooms.js` | Room codes, seats, reconnect tokens, CPU seat |
-| `engine/grid.js` | Map loading, zones (deployment, Intel, front line) |
-| `engine/match.js` | Match state and the per-seat view that hides enemy Intel |
+| `engine/grid.js` | Map loading, zones, terrain costs, reachable tiles, attack ranges |
+| `engine/match.js` | Turn and phase rules, End Action, turn limit and tiebreakers, per-seat view |
 | `engine/cpu.js` | CPU opponent (sends the same intents a player would) |
+| `data/shinobi.json` | Roster data (placeholder cells for now) |
 | `data/maps.json` | Maps: the top half is written, the bottom half is the top rotated 180° |
 | `public/` | Browser client, fonts, sprites |
 
 ## Build phases
 
 1. Archive and scaffold ✅
-2. Grid and movement + CPU v1
+2. Grid and movement + CPU v1 ✅
 3. Combat + CPU v2
 4. Intel (with decoys) + CPU v3
 5. Cell Leader and kits

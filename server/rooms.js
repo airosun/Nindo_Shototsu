@@ -1,6 +1,6 @@
 // Rooms: 4-letter codes, two seats, reconnect tokens, and a filtered view per seat.
 import { randomBytes } from 'node:crypto';
-import { createMatch, matchView } from '../engine/match.js';
+import { createMatch, matchView, applyIntent } from '../engine/match.js';
 import { createCpu } from '../engine/cpu.js';
 
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // no I or O
@@ -68,15 +68,23 @@ export class RoomManager {
         }
         return;
       default:
-        throw new Error('Unknown action.');
+        if (room.status !== 'playing' || !room.match) throw new Error('The match has not started.');
+        applyIntent(room.match, seat, intent);
+        if (room.match.phase === 'over') room.status = 'over';
     }
   }
 
-  /** Lets the CPU respond until it has nothing more to do. */
+  /** The CPU's next battle intent, or null when it isn't the CPU's phase. */
+  cpuIntent(room) {
+    if (!room.cpu || room.status !== 'playing' || room.match.activeSeat !== room.cpu.seat) return null;
+    return room.cpu.decideMatch(room.match);
+  }
+
+  /** Lets the CPU handle the lobby (instantly). Battle moves are paced by the server. */
   runCpu(room) {
     if (!room.cpu) return;
-    for (let i = 0; i < 50; i++) {
-      const intent = room.cpu.decide(viewFor(room, room.cpu.seat));
+    for (let i = 0; i < 5; i++) {
+      const intent = room.cpu.decideLobby(viewFor(room, room.cpu.seat));
       if (!intent) return;
       this.act(room, room.cpu.seat, intent);
     }

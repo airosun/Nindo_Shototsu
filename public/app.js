@@ -98,15 +98,31 @@ function renderLobby() {
   document.getElementById('leave').onclick = leave;
 }
 
+let selected = null; // uid of the shinobi being moved
+let target = null;   // "r,c" chosen for it, waiting for Confirm
+let inspect = null;  // uid shown in the info panel
+
+const MOVE_NAMES = { standard: 'Standard', swift: 'Swift', aerial: 'Aerial', heavy: 'Heavy' };
+const COLS = 'ABCDEFGH';
+const tileLabel = (r, c) => (view.you === 0 ? `${COLS[c]}${10 - r}` : `${COLS[7 - c]}${r + 1}`);
+
 function renderMatch() {
   const m = view.match;
+  const myPhase = m.phase === 'battle' && m.activeSeat === view.you;
+  if (!myPhase || (selected && !m.options[selected])) { selected = null; target = null; }
   const flip = view.you === 1; // each player sees their own side at the bottom
   const rows = [...Array(m.map.rows).keys()];
   const cols = [...Array(m.map.cols).keys()];
   const order = flip ? [...rows].reverse() : rows;
   const colOrder = flip ? [...cols].reverse() : cols;
   const fromBack = (r, seat) => (seat === 0 ? m.map.rows - 1 - r : r);
+  const unitAt = new Map(m.units.filter(u => u.hp > 0).map(u => [`${u.r},${u.c}`, u]));
+  const opt = selected ? m.options[selected] : null;
+  const moveSet = new Set(opt?.moves || []);
+  const atkSet = new Set(opt?.attacks || []);
+
   const tiles = order.map(r => colOrder.map(c => {
+    const k = `${r},${c}`;
     const t = TERRAIN[m.map.tiles[r][c]];
     const mine = fromBack(r, view.you);
     const theirs = fromBack(r, 1 - view.you);
@@ -115,9 +131,45 @@ function renderMatch() {
     else if (theirs <= 1) cls.push('zone-deploy-enemy');
     else if (mine <= 4) cls.push('zone-intel-own');
     if (mine === 4) cls.push('front');
-    return `<div class="${cls.join(' ')}" data-r="${r}" data-c="${c}"><span class="glyph">${t.glyph}</span></div>`;
+    if (moveSet.has(k)) cls.push('can-move');
+    if (atkSet.has(k)) cls.push('can-attack');
+    if (target === k) cls.push('target');
+    let u = unitAt.get(k);
+    if (selected && target) {
+      const sel = m.units.find(x => x.uid === selected);
+      if (u === sel && target !== k) u = null; // it's shown at the target instead
+      if (target === k) u = sel;
+    }
+    const unit = u ? `<div class="unit ${u.seat === view.you ? 'own' : 'enemy'} ${u.acted ? 'acted' : ''} ${u.uid === selected ? 'sel' : ''}">
+        <img src="sprites/${esc(u.sprite)}" alt="${esc(u.name)}" draggable="false">
+        ${u.leader ? '<span class="crown" title="Cell Leader">★</span>' : ''}
+        <span class="hpbar"><i style="width:${Math.round((u.hp / u.maxHp) * 100)}%"></i></span>
+      </div>` : '';
+    return `<div class="${cls.join(' ')}" data-k="${k}"><span class="glyph">${t.glyph}</span>${unit}</div>`;
   }).join('')).join('');
+
   const opp = view.seats[1 - view.you];
+  const info = inspect && m.units.find(u => u.uid === inspect);
+  const sel = selected && m.units.find(u => u.uid === selected);
+  let bar;
+  if (m.phase === 'over') {
+    const res = m.winner === null ? 'Draw' : m.winner === view.you ? 'Victory' : 'Defeat';
+    bar = `<div class="result ${res.toLowerCase()}">${res}</div><button class="primary" id="leave2">Back to title</button>`;
+  } else if (!myPhase) {
+    bar = `<div class="phase enemy">${esc(opp?.name)}'s phase…</div>`;
+  } else if (sel && target) {
+    bar = `<div class="phase own">Move ${esc(sel.name)} to ${tileLabel(...target.split(',').map(Number))}?</div>
+      <button class="primary" id="confirm">Wait here</button><button class="ghost" id="cancel">Cancel</button>`;
+  } else if (sel) {
+    bar = `<div class="phase own">Pick a blue tile for ${esc(sel.name)}.</div><button class="ghost" id="cancel">Cancel</button>`;
+  } else {
+    bar = `<div class="phase own">Your phase: pick a shinobi.</div><button class="ghost" id="end">End Action</button>`;
+  }
+  const fmt = l => esc(l)
+    .replace(/@(\d)/g, (_, n) => (Number(n) === view.you ? 'You' : esc(view.seats[n]?.name || 'Opponent')))
+    .replace(/#(\d+),(\d+)#/g, (_, r, c) => tileLabel(Number(r), Number(c)));
+  const lastLog = m.log.slice(-6).reverse().map(l => `<li>${fmt(l)}</li>`).join('');
+
   app.innerHTML = `
     ${topbar('<button class="ghost" id="leave">Leave</button>')}
     <div class="wrap"><div class="match">
@@ -126,15 +178,36 @@ function renderMatch() {
         <span class="pill">Turn <b>${m.turn}</b> / ${m.maxTurns}</span>
         <span class="pill">${esc(m.map.name)}</span>
       </div>
+      <div class="actionbar">${bar}</div>
       <div class="board">${tiles}</div>
-      <div class="legend">
-        <span style="--c:#4fa8ff">Your deployment</span>
-        <span style="--c:#ffc83d55">Your Intel zone</span>
-        <span style="--c:#ff6a4d">Enemy deployment</span>
-      </div>
-      <p class="muted small note">Board and rooms are live. Shinobi, movement and the CPU's turns arrive in the next build phase.</p>
+      ${info ? `<div class="card info"><img src="sprites/${esc(info.sprite)}" alt="">
+        <div><b>${esc(info.name)}</b>${info.leader ? ' <span class="muted small">★ Cell Leader</span>' : ''}
+        <div class="small muted">${info.seat === view.you ? 'Your cell' : 'Enemy cell'} · HP ${info.hp}/${info.maxHp} · ${MOVE_NAMES[info.moveType]} (Move ${info.move}) · Range ${info.range}${info.acted ? ' · Done this turn' : ''}</div></div></div>` : ''}
+      <ul class="log card">${lastLog}</ul>
     </div></div>`;
+
   document.getElementById('leave').onclick = leave;
+  document.getElementById('leave2')?.addEventListener('click', leave);
+  document.getElementById('end')?.addEventListener('click', () => act({ type: 'endAction' }));
+  document.getElementById('cancel')?.addEventListener('click', () => { selected = null; target = null; render(); });
+  document.getElementById('confirm')?.addEventListener('click', () => {
+    const [r, c] = target.split(',').map(Number);
+    act({ type: 'move', uid: selected, r, c });
+    selected = null; target = null;
+  });
+  app.querySelector('.board').onclick = e => {
+    const tile = e.target.closest('.tile');
+    if (!tile) return;
+    const k = tile.dataset.k;
+    const u = unitAt.get(k);
+    if (u) inspect = u.uid;
+    if (myPhase) {
+      if (selected && moveSet.has(k)) target = k;
+      else if (u && m.options[u.uid]) { selected = u.uid; target = null; }
+      else if (!u) { selected = null; target = null; }
+    }
+    render();
+  };
 }
 
 function toast(msg) {

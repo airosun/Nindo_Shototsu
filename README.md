@@ -14,6 +14,7 @@ The previous game (3×3 grid battler with Charged jutsu) is kept on the `legacy-
 npm install
 npm start        # http://localhost:3000
 npm test
+npm run sim -- 300 --turns=7   # CPU-vs-CPU batch sims (endings, win rates)
 ```
 
 ## Layout
@@ -37,4 +38,4 @@ npm test
 3. Combat + CPU v2 ✅
 4. Intel (with decoys) + CPU v3 ✅
 5. Cell Leader and kits ✅
-6. Polish and playtest
+6. Polish and playtest ✅ (maps, log, replays, batch sims)

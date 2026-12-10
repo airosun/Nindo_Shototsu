@@ -1,6 +1,6 @@
 // Match state and rules: deployment, Intel, movement, combat, support jutsu, Leader Skills, turn limit.
 import { readFileSync } from 'node:fs';
-import { loadMap, reachable, attackTiles, key, MOVE_TYPES, zoneFor, isFrontLine, inBounds } from './grid.js';
+import { loadMap, reachable, attackTiles, key, MOVE_TYPES, zoneFor, isFrontLine, inBounds, MAP_IDS } from './grid.js';
 import { simulate, distance } from './combat.js';
 
 const ROSTER = JSON.parse(readFileSync(new URL('../data/shinobi.json', import.meta.url), 'utf8'));
@@ -30,7 +30,19 @@ export function tileName(r, c, seat) {
   return seat === 0 ? `${COLS[c]}${10 - r}` : `${COLS[7 - c]}${r + 1}`;
 }
 
-export function createMatch({ mapId, cells = DEFAULT_CELLS, leaderSkills = ['will-of-fire', 'will-of-fire'], firstSeat = Math.random() < 0.5 ? 0 : 1 } = {}) {
+/** Small seeded RNG (mulberry32) so a match can be replayed exactly from its intents. */
+function nextRand(m) {
+  let t = (m.rng = (m.rng + 0x6d2b79f5) >>> 0);
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+export function createMatch({
+  mapId = MAP_IDS[0], cells = DEFAULT_CELLS, leaderSkills = ['will-of-fire', 'will-of-fire'],
+  firstSeat = Math.random() < 0.5 ? 0 : 1, seed = Math.floor(Math.random() * 2 ** 31), maxTurns = RULES.maxTurns,
+} = {}) {
+  const params = { mapId, cells, leaderSkills, firstSeat, seed, maxTurns };
   const map = loadMap(mapId);
   const units = [];
   cells.forEach((cell, seat) => {
@@ -54,7 +66,8 @@ export function createMatch({ mapId, cells = DEFAULT_CELLS, leaderSkills = ['wil
   });
   return {
     phase: 'setup', // setup (both players hide Intel) → battle → over
-    map, turn: 1, maxTurns: RULES.maxTurns,
+    params, rng: seed >>> 0, history: [],
+    map, turn: 1, maxTurns,
     firstSeat, activeSeat: firstSeat,
     units,
     intel: [[], []], // per seat: { r, c, decoy, revealed, collected }
@@ -188,8 +201,34 @@ export function legalMoves(m, seat) {
   return out;
 }
 
-/** Applies a seat's intent. Throws a readable error if it isn't legal. */
+/** Applies a seat's intent and records it for replays. Throws a readable error if it isn't legal. */
 export function applyIntent(m, seat, intent) {
+  applyIntentInner(m, seat, intent);
+  m.history.push({ seat, intent: JSON.parse(JSON.stringify(intent)) });
+}
+
+/**
+ * Rebuilds a finished (or running) match step by step for the replay viewer.
+ * Each frame is the full board, both sides' Intel included, after one intent.
+ */
+export function replayFrames(m) {
+  const r = createMatch(m.params);
+  const snap = (logFrom) => ({
+    phase: r.phase, turn: r.turn, activeSeat: r.activeSeat, score: JSON.parse(JSON.stringify(r.score)),
+    units: r.units.map(u => ({ uid: u.uid, name: u.name, sprite: u.sprite, seat: u.seat, leader: u.leader, r: u.r, c: u.c, hp: u.hp, maxHp: u.maxHp })),
+    intel: r.intel.map(list => list.map(x => ({ r: x.r, c: x.c, decoy: x.decoy, revealed: x.revealed, collected: x.collected }))),
+    log: r.log.slice(logFrom),
+  });
+  const frames = [];
+  for (const step of m.history) {
+    const before = r.log.length;
+    applyIntentInner(r, step.seat, step.intent);
+    if (r.phase !== 'setup') frames.push(snap(before));
+  }
+  return { map: r.map, frames, winner: m.winner, endReason: m.endReason };
+}
+
+function applyIntentInner(m, seat, intent) {
   if (m.phase === 'over') throw new Error('The match is over.');
   // Log tokens: @N = seat N's name, #r,c# = a tile; each client fills these in from its own side.
   const who = n => `@${n}`;
@@ -302,7 +341,7 @@ function resolveCombat(m, u, foe) {
   if (foe.hp <= 0 && u.hp > 0 && u.leader && activeLeaderSkill(m, u.seat) === 'interrogation') {
     const hidden = m.intel[foe.seat].filter(x => !x.revealed && !x.collected);
     if (hidden.length) {
-      const x = hidden[Math.floor(Math.random() * hidden.length)];
+      const x = hidden[Math.floor(nextRand(m) * hidden.length)];
       x.revealed = true; x.revealedTurn = m.turn;
       m.log.push(`@${u.seat}: Interrogation reveals a scroll at #${x.r},${x.c}#!`);
     }
@@ -479,6 +518,6 @@ export function matchView(m, seat) {
     intel: { own: ownIntel, enemy: enemyIntel }, setup, searched: m.searched[seat],
     leaderSkills: [0, 1].map(s => ({ picked: m.leaderSkillPicked[s], active: activeLeaderSkill(m, s), cancelled: !m.leaderSkill[s] })),
     canFeint: canFeint(m, seat) && m.activeSeat === seat,
-    score: m.score, log: m.log.slice(-30), winner: m.winner, endReason: m.endReason,
+    score: m.score, log: m.phase === 'over' ? m.log : m.log.slice(-60), winner: m.winner, endReason: m.endReason,
   };
 }

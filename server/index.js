@@ -87,6 +87,11 @@ io.on('connection', socket => {
     broadcast(room);
     scheduleCpu(room);
   }));
+  socket.on('replay:get', guard(() => {
+    const room = rooms.rooms.get(socket.data.code);
+    if (!room) throw new Error('That room has closed.');
+    socket.emit('replay:data', rooms.replay(room));
+  }));
   socket.on('room:leave', () => leave(socket));
   socket.on('disconnect', () => leave(socket));
 });

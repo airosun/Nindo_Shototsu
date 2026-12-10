@@ -21,6 +21,32 @@
         "..R..F..",
         "F..CC..W"
       ]
+    },
+    {
+      "id": "river-valley",
+      "name": "River Valley",
+      "cols": 8,
+      "rows": 10,
+      "half": [
+        "........",
+        ".F....F.",
+        "..G..F..",
+        "F..R...G",
+        "W.W..W.W"
+      ]
+    },
+    {
+      "id": "chunin-arena",
+      "name": "Chunin Exam Arena",
+      "cols": 8,
+      "rows": 10,
+      "half": [
+        "........",
+        "........",
+        ".C....C.",
+        "...GG...",
+        ".R....R."
+      ]
     }
   ]
 }

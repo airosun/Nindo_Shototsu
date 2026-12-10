@@ -31,10 +31,12 @@ socket.on('room:joined', ({ code, token }) => saveSession({ code, token }));
 socket.on('room:gone', () => { saveSession(null); view = null; render(); });
 socket.on('room:state', v => { view = v; error = ''; render(); });
 socket.on('error:msg', msg => { error = msg; render(); toast(msg); });
+socket.on('replay:data', data => { replay = { ...data, i: 0, playing: false }; render(); });
 
 function act(intent) { socket.emit('room:act', intent); }
 
 function leave() {
+  replay = null; clearInterval(replayTimer);
   socket.emit('room:leave');
   saveSession(null);
   view = null;
@@ -115,6 +117,11 @@ function renderLobby() {
     <div class="wrap"><div class="lobby wide">
       ${online ? `<div class="muted small" style="text-align:center">Room code. Share it with your opponent.</div><div class="code">${esc(view.code)}</div>` : '<h2 style="text-align:center">Match vs CPU</h2>'}
       <div class="seats">${view.seats.map(seat).join('')}</div>
+      <div class="card"><h3>Map</h3>
+        ${view.you === 0
+          ? `<select id="mappick"><option value="random" ${view.mapChoice === 'random' ? 'selected' : ''}>Random</option>${view.mapList.map(mp => `<option value="${mp.id}" ${view.mapChoice === mp.id ? 'selected' : ''}>${esc(mp.name)}</option>`).join('')}</select>`
+          : `<div>${esc(view.mapChoice === 'random' ? 'Random' : view.mapList.find(mp => mp.id === view.mapChoice)?.name)}</div><div class="small muted">The room host picks the map.</div>`}
+      </div>
       <div class="card">
         <h3>Your cell (${draft.cell.length}/4)</h3>
         <div class="cell">${[0, 1, 2, 3].map(i => {
@@ -156,6 +163,7 @@ function renderLobby() {
     draft.leaderSkill = view.leaderSkillList[Math.floor(Math.random() * view.leaderSkillList.length)].id;
     render();
   };
+  document.getElementById('mappick')?.addEventListener('change', e => act({ type: 'map', map: e.target.value }));
   document.getElementById('lskill').onchange = e => { draft.leaderSkill = e.target.value; render(); };
   app.querySelectorAll('.rcard').forEach(b => b.onclick = () => {
     const id = b.dataset.id;
@@ -180,6 +188,8 @@ let inspect = null;  // uid shown in the info panel
 let attackTarget = null; // enemy uid picked for the selected shinobi
 let supportTarget = null; // ally uid picked for the selected shinobi's support jutsu
 let showDanger = false;
+let showFullLog = false;
+let replay = null;      // { map, frames, i, playing }
 let seenCombat = 0;
 const NATURE = { fire: 'Fire', wind: 'Wind', lightning: 'Lightning', earth: 'Earth', water: 'Water', none: 'No nature' };
 const STYLE = { tai: 'Taijutsu', weapon: 'Weapon', nin: 'Ninjutsu', gen: 'Genjutsu' };
@@ -293,6 +303,7 @@ function renderSetup() {
 
 function renderMatch() {
   const m = view.match;
+  if (replay) return renderReplay();
   if (m.phase === 'setup') return renderSetup();
   plan = [];
   const myPhase = m.phase === 'battle' && m.activeSeat === view.you;
@@ -363,7 +374,7 @@ function renderMatch() {
   if (m.phase === 'over') {
     const res = m.winner === null ? 'Draw' : m.winner === view.you ? 'Victory' : 'Defeat';
     const why = { intel: 'Full Intel', wipe: 'Wipe-out', time: 'Time-out' }[m.endReason] || '';
-    bar = `<div class="result ${res.toLowerCase()}">${res}</div><span class="pill">${why}</span><button class="primary" id="leave2">Back to title</button>`;
+    bar = `<div class="result ${res.toLowerCase()}">${res}</div><span class="pill">${why}</span><button id="replay">Watch replay</button><button class="primary" id="leave2">Back to title</button>`;
   } else if (!myPhase) {
     bar = `<div class="phase enemy">${esc(opp?.name)}'s phase…</div>`;
   } else if (sel && supportTarget) {
@@ -395,7 +406,7 @@ function renderMatch() {
   const fmt = l => esc(l)
     .replace(/@(\d)/g, (_, n) => (Number(n) === view.you ? 'You' : esc(view.seats[n]?.name || 'Opponent')))
     .replace(/#(\d+),(\d+)#/g, (_, r, c) => tileLabel(Number(r), Number(c)));
-  const lastLog = m.log.slice(-6).reverse().map(l => `<li>${fmt(l)}</li>`).join('');
+  const lastLog = (showFullLog ? m.log : m.log.slice(-6)).slice().reverse().map(l => `<li>${fmt(l)}</li>`).join('');
 
   app.innerHTML = `
     ${topbar('<button class="ghost" id="leave">Leave</button>')}
@@ -417,7 +428,7 @@ function renderMatch() {
         <div class="small muted">${info.seat === view.you ? 'Your cell' : 'Enemy cell'} · ${MOVE_NAMES[info.moveType]} (Move ${info.move}) · Range ${info.range} · ${STYLE[info.style]} · ${NATURE[info.nature]}${info.acted ? ' · Done this turn' : ''}</div>
         <div class="stats"><span>HP <b>${info.hp}</b>/${info.maxHp}</span>${['atk', 'spd', 'def', 'res'].map(k => `<span>${k[0].toUpperCase() + k.slice(1)} <b>${info[k]}</b>${info.buffs?.[k] ? `<i class="buff">+${info.buffs[k]}</i>` : ''}</span>`).join('')}</div>
         <details class="kitbox"><summary class="small">Kit</summary>${kitHtml(info, info)}</details></div></div>` : ''}
-      <ul class="log card">${lastLog}</ul>
+      <ul class="log card ${showFullLog ? 'full' : ''}">${lastLog}<li class="logtoggle"><button class="ghost small" id="fulllog">${showFullLog ? 'Show less' : 'Full log'}</button></li></ul>
     </div></div>`;
 
   if (m.lastCombat && m.lastCombat.seq !== seenCombat) {
@@ -441,6 +452,8 @@ function renderMatch() {
   document.getElementById('end')?.addEventListener('click', () => act({ type: 'endAction' }));
   document.getElementById('cancel')?.addEventListener('click', () => { selected = null; target = null; attackTarget = null; supportTarget = null; render(); });
   document.getElementById('feint')?.addEventListener('click', () => act({ type: 'feint' }));
+  document.getElementById('fulllog').onclick = () => { showFullLog = !showFullLog; render(); };
+  document.getElementById('replay')?.addEventListener('click', () => socket.emit('replay:get'));
   document.getElementById('dosupport')?.addEventListener('click', () => {
     const [r, c] = target.split(',').map(Number);
     act({ type: 'move', uid: selected, r, c, support: supportTarget });
@@ -494,6 +507,62 @@ function renderMatch() {
       } else if (u && m.options[u.uid]) { selected = u.uid; target = null; attackTarget = null; supportTarget = null; }
       else if (!u) { selected = null; target = null; attackTarget = null; supportTarget = null; }
     } else if (!u) inspect = null;
+    render();
+  };
+}
+
+// ---------- replay viewer ----------
+let replayTimer = null;
+function renderReplay() {
+  const R = replay, f = R.frames[R.i];
+  if (!f) { replay = null; return render(); }
+  const unitAt = new Map(f.units.filter(u => u.hp > 0).map(u => [`${u.r},${u.c}`, u]));
+  const tiles = boardTiles({ map: R.map }, (r, c, k) => {
+    const u = unitAt.get(k);
+    let html = '';
+    for (const seat of [0, 1]) {
+      const x = f.intel[seat].find(s => s.r === r && s.c === c);
+      if (x) html += `<span class="scroll ${seat === view.you ? 'own' : 'enemy'} ${x.collected ? 'gone' : ''}">📜${x.decoy ? '<i>D</i>' : ''}</span>`;
+    }
+    if (u) html += `<div class="unit ${u.seat === view.you ? 'own' : 'enemy'}"><img src="sprites/${esc(u.sprite)}" alt="${esc(u.name)}">${u.leader ? '<span class="crown">★</span>' : ''}
+      <span class="hpbar"><i style="width:${Math.round((u.hp / u.maxHp) * 100)}%"></i></span></div>`;
+    return html;
+  });
+  const fmt = l => esc(l)
+    .replace(/@(\d)/g, (_, n) => (Number(n) === view.you ? 'You' : esc(view.seats[n]?.name || 'Opponent')))
+    .replace(/#(\d+),(\d+)#/g, (_, r, c) => tileLabel(Number(r), Number(c)));
+  app.innerHTML = `
+    ${topbar('<button class="ghost" id="closereplay">Close replay</button>')}
+    <div class="wrap"><div class="match">
+      <div class="hud">
+        <span class="pill">Replay · step <b>${R.i + 1}</b> / ${R.frames.length}</span>
+        <span class="pill">Turn <b>${f.turn}</b></span>
+        <span class="pill">Intel <b>${f.score[view.you].intel}</b> – ${f.score[1 - view.you].intel}</span>
+        <span class="pill">KOs <b>${f.score[view.you].ko}</b> – ${f.score[1 - view.you].ko}</span>
+      </div>
+      <div class="board">${tiles}</div>
+      <input type="range" id="scrub" min="0" max="${R.frames.length - 1}" value="${R.i}" style="width:min(100%,520px)">
+      <div class="actionbar">
+        <button id="r-first">⏮</button><button id="r-prev">◀</button>
+        <button class="primary" id="r-play">${R.playing ? 'Pause' : 'Play'}</button>
+        <button id="r-next">▶</button><button id="r-last">⏭</button>
+      </div>
+      <ul class="log card">${f.log.map(l => `<li>${fmt(l)}</li>`).join('') || '<li class="muted">…</li>'}</ul>
+      <p class="small muted note">Both sides' scrolls are shown; D marks a decoy.</p>
+    </div></div>`;
+  const go = i => { R.i = Math.max(0, Math.min(R.frames.length - 1, i)); render(); };
+  const stop = () => { R.playing = false; clearInterval(replayTimer); replayTimer = null; };
+  document.getElementById('closereplay').onclick = () => { stop(); replay = null; render(); };
+  document.getElementById('r-first').onclick = () => { stop(); go(0); };
+  document.getElementById('r-prev').onclick = () => { stop(); go(R.i - 1); };
+  document.getElementById('r-next').onclick = () => { stop(); go(R.i + 1); };
+  document.getElementById('r-last').onclick = () => { stop(); go(R.frames.length - 1); };
+  document.getElementById('scrub').oninput = e => { stop(); go(Number(e.target.value)); };
+  document.getElementById('r-play').onclick = () => {
+    if (R.playing) { stop(); return render(); }
+    R.playing = true;
+    if (R.i >= R.frames.length - 1) R.i = 0;
+    replayTimer = setInterval(() => { if (R.i >= R.frames.length - 1) { stop(); render(); } else go(R.i + 1); }, 700);
     render();
   };
 }

@@ -1,6 +1,9 @@
 // Rooms: 4-letter codes, two seats, reconnect tokens, and a filtered view per seat.
 import { randomBytes } from 'node:crypto';
-import { createMatch, matchView, applyIntent, teamProblem, ROSTER_LIST, LEADER_SKILLS } from '../engine/match.js';
+import { createMatch, matchView, applyIntent, teamProblem, ROSTER_LIST, LEADER_SKILLS, replayFrames } from '../engine/match.js';
+import { MAP_IDS, loadMap } from '../engine/grid.js';
+
+export const MAP_LIST = MAP_IDS.map(id => ({ id, name: loadMap(id).name }));
 import { createCpu } from '../engine/cpu.js';
 
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // no I or O
@@ -21,6 +24,7 @@ export class RoomManager {
       code: this.newCode(),
       status: 'waiting', // waiting → playing → over
       seats: [newSeat(name), null],
+      mapChoice: 'random',
       cpu: null,
       match: null,
       touched: Date.now(),
@@ -68,13 +72,21 @@ export class RoomManager {
         s.ready = false;
         return;
       }
+      case 'map':
+        if (room.status !== 'waiting') throw new Error('The match has already started.');
+        if (seat !== 0) throw new Error('Only the room host picks the map.');
+        if (intent.map !== 'random' && !MAP_IDS.includes(intent.map)) throw new Error('Unknown map.');
+        room.mapChoice = intent.map;
+        for (const x of room.seats) if (x && !x.isCpu) x.ready = false;
+        return;
       case 'ready':
         if (room.status !== 'waiting') throw new Error('The match has already started.');
         if (!s.team) throw new Error('Pick your cell first.');
         s.ready = !s.ready;
         if (room.seats.every(x => x && x.ready)) {
           room.status = 'playing';
-          room.match = createMatch({ cells: room.seats.map(x => x.team.cell), leaderSkills: room.seats.map(x => x.team.leaderSkill) });
+          const mapId = room.mapChoice === 'random' ? MAP_IDS[Math.floor(Math.random() * MAP_IDS.length)] : room.mapChoice;
+          room.match = createMatch({ mapId, cells: room.seats.map(x => x.team.cell), leaderSkills: room.seats.map(x => x.team.leaderSkill) });
         }
         return;
       default:
@@ -82,6 +94,12 @@ export class RoomManager {
         applyIntent(room.match, seat, intent);
         if (room.match.phase === 'over') room.status = 'over';
     }
+  }
+
+  /** Replay frames, once the match is over (both sides' Intel is public by then). */
+  replay(room) {
+    if (!room.match || room.match.phase !== 'over') throw new Error('Replays are ready once the match ends.');
+    return (room.replayCache ||= replayFrames(room.match));
   }
 
   /** The CPU's next battle intent, or null when it isn't the CPU's phase. */
@@ -125,6 +143,7 @@ export function viewFor(room, seat) {
     seats: room.seats.map((s, i) => (s ? { name: s.name, ready: s.ready, connected: s.connected, isCpu: s.isCpu,
       team: i === seat ? s.team || null : s.team ? true : null } : null)),
     roster: room.status === 'waiting' ? ROSTER_LIST : undefined,
+    mapChoice: room.mapChoice, mapList: MAP_LIST,
     leaderSkillList: LEADER_SKILLS,
     match: room.match ? matchView(room.match, seat) : null,
   };

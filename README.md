@@ -35,6 +35,6 @@ npm test
 1. Archive and scaffold ✅
 2. Grid and movement + CPU v1 ✅
 3. Combat + CPU v2 ✅
-4. Intel (with decoys) + CPU v3
+4. Intel (with decoys) + CPU v3 ✅
 5. Cell Leader and kits
 6. Polish and playtest

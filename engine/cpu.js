@@ -1,7 +1,10 @@
 // CPU opponent. It sits in a room seat and sends the same intents a player would.
-// v2 (phase 3): scores every legal move. It prefers attacks with the best forecast (KOs above all,
-// especially the Cell Leader), avoids bad trades, and otherwise closes in while staying out of danger.
-import { legalMoves } from './match.js';
+// v3 (phase 4): scores every legal move. Attacks with the best forecast (KOs above all, especially
+// the Cell Leader), collects revealed enemy scrolls, searches the enemy Intel zone, guards its own
+// revealed scrolls, and avoids lethal danger. It only uses what its own seat can see: it never
+// knows where hidden enemy scrolls are or which revealed ones are decoys.
+import { legalMoves, randomPlacement, hideableTiles } from './match.js';
+import { rowFromBack, isFrontLine } from './grid.js';
 import { simulate, distance, hitDamage } from './combat.js';
 import { reachable, attackTiles, key } from './grid.js';
 
@@ -19,7 +22,18 @@ function threatMap(match, u) {
   return out;
 }
 
-export function scoreMove(match, intent, threatCache = new Map()) {
+/** Public knowledge about Intel for the CPU's seat, worked out once per decision. */
+function intelContext(match, seat) {
+  const searched = new Set(match.searched[seat]);
+  const unsearched = hideableTiles(match, 1 - seat).filter(k => !searched.has(k)).map(k => k.split(',').map(Number));
+  const enemyScrolls = match.intel[1 - seat].filter(x => x.revealed && !x.collected); // decoy flag NOT used
+  const ownExposed = match.intel[seat].filter(x => x.revealed && !x.collected && !x.decoy);
+  const foes = match.units.filter(x => x.hp > 0 && x.seat !== seat);
+  const threatened = ownExposed.filter(x => foes.some(f => reachable(match.map, match.units, f).has(key(x.r, x.c))));
+  return { unsearched, enemyScrolls, ownExposed, threatened };
+}
+
+export function scoreMove(match, intent, threatCache = new Map(), ctx = intelContext(match, match.activeSeat)) {
   const u = match.units.find(x => x.uid === intent.uid);
   if (!threatCache.has(u.uid)) threatCache.set(u.uid, threatMap(match, u));
   const danger = threatCache.get(u.uid).get(key(intent.r, intent.c)) || 0;
@@ -34,15 +48,51 @@ export function scoreMove(match, intent, threatCache = new Map()) {
     score += dealt * 1.2 - taken * 0.9 + 15;
     if (res.defender.hpAfter === 0) score += 40 + (foe.leader ? 25 : 0);
     if (res.attacker.hpAfter === 0) score -= 60 + (u.leader ? 40 : 0);
-  } else {
-    const foes = match.units.filter(x => x.hp > 0 && x.seat !== u.seat);
-    const near = Math.min(...foes.map(f => distance({ r: intent.r, c: intent.c }, f)));
-    const before = Math.min(...foes.map(f => distance(u, f)));
-    score += (before - near) * 3; // closing in is good
+    // Stopping a raider near our exposed Intel is worth extra.
+    if (ctx.ownExposed.some(x => distance(x, foe) <= 2)) score += 12;
+  } else if (!intent.collect) {
+    // Close in on the nearest goal: an enemy, a revealed enemy scroll, or unsearched enemy ground.
+    const goals = [
+      ...match.units.filter(x => x.hp > 0 && x.seat !== u.seat),
+      ...ctx.enemyScrolls,
+      ...ctx.unsearched.map(([r, c]) => ({ r, c })),
+    ];
+    if (goals.length) {
+      const near = Math.min(...goals.map(g => distance({ r: intent.r, c: intent.c }, g)));
+      const before = Math.min(...goals.map(g => distance(u, g)));
+      score += (before - near) * 3;
+    }
   }
+  if (intent.collect) score += 55; // could be a decoy, but the CPU can't know
+  // Searching: unchecked enemy hiding spots this move would check.
+  const rad = u.sensor ? 2 : 1;
+  score += 4 * ctx.unsearched.filter(([r, c]) => Math.abs(r - intent.r) + Math.abs(c - intent.c) <= rad).length;
+  // Guarding: standing on our own revealed scroll that an enemy could reach blocks it.
+  if (ctx.threatened.some(x => x.r === intent.r && x.c === intent.c)) score += 14;
   // Ending in reach of enemies costs roughly what they could deal; worse if it would be lethal.
   if (hpAfter > 0 && danger) score -= danger >= hpAfter ? 25 + (u.leader ? 20 : 0) : danger * 0.1;
   return score;
+}
+
+/**
+ * Hiding plan: tries random legal placements and keeps the one that tucks real scrolls deep
+ * (beyond the one the front line requires) and puts the decoy somewhere tempting up front.
+ */
+export function planHiding(match, seat, rng = Math.random) {
+  let best = null, bestScore = -Infinity;
+  for (let i = 0; i < 40; i++) {
+    const p = randomPlacement(match, seat, rng);
+    let score = rng();
+    const real = p.filter(x => !x.decoy);
+    const front = real.filter(x => isFrontLine(x.r, seat, match.map.rows)).length;
+    score -= (front - 1) * 3;
+    for (const x of real) score += 4 - rowFromBack(x.r, seat, match.map.rows);
+    const decoy = p.find(x => x.decoy);
+    if (isFrontLine(decoy.r, seat, match.map.rows)) score += 2;
+    if (match.map.tiles[decoy.r][decoy.c] === '.') score += 1;
+    if (score > bestScore) { best = p; bestScore = score; }
+  }
+  return best;
 }
 
 export function createCpu(seat, rng = Math.random) {
@@ -56,12 +106,14 @@ export function createCpu(seat, rng = Math.random) {
     },
     /** Battle decisions from the full match (the server's copy); returns an intent or null. */
     decideMatch(match) {
+      if (match.phase === 'setup') return match.hidden[seat] ? null : { type: 'hideIntel', scrolls: planHiding(match, seat, rng) };
       const options = legalMoves(match, seat).filter(o => o.type === 'move');
       if (!options.length) return legalMoves(match, seat).length ? { type: 'endAction' } : null;
       const cache = new Map();
+      const ctx = intelContext(match, seat);
       let best = null, bestScore = -Infinity;
       for (const o of options) {
-        const s = scoreMove(match, o, cache) + rng() * 0.5; // small noise breaks ties
+        const s = scoreMove(match, o, cache, ctx) + rng() * 0.5; // small noise breaks ties
         if (s > bestScore) { best = o; bestScore = s; }
       }
       return best;

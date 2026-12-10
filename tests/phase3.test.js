@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { battleMatch } from './helpers.js';
 import assert from 'node:assert/strict';
 import { natureEdge, hitDamage, simulate } from '../engine/combat.js';
 import { createMatch, applyIntent, finish } from '../engine/match.js';
@@ -36,7 +37,7 @@ test('strike order: attack, counter only at matching range, double attack at +5 
 });
 
 test('attacking through the match scores KOs, Cell Leader worth 2, wipe-out ends the match', () => {
-  const m = createMatch({ firstSeat: 0 });
+  const m = battleMatch({ firstSeat: 0 });
   const me = m.units.find(x => x.seat === 0 && x.leader);
   const foes = m.units.filter(x => x.seat === 1);
   for (const f of foes) { f.hp = 1; f.r = 6; }
@@ -55,7 +56,7 @@ test('attacking through the match scores KOs, Cell Leader worth 2, wipe-out ends
 });
 
 test('time-out tiebreak uses HP percentage, not raw HP', () => {
-  const m = createMatch();
+  const m = battleMatch();
   const [a, b] = [0, 1].map(s => m.units.filter(x => x.seat === s));
   a.forEach(x => { x.maxHp = 100; x.hp = 60; }); // 60%
   b.forEach(x => { x.maxHp = 40; x.hp = 30; });  // 75%
@@ -64,16 +65,16 @@ test('time-out tiebreak uses HP percentage, not raw HP', () => {
 });
 
 test('CPU v2 takes a free KO when offered and finishes matches legally', () => {
-  const m = createMatch({ firstSeat: 1 });
+  const m = battleMatch({ firstSeat: 1 });
   const cpu = createCpu(1);
   const prey = m.units.find(x => x.seat === 0);
   const hunter = m.units.find(x => x.seat === 1);
   prey.hp = 1; prey.r = 3; prey.c = 0; hunter.r = 2; hunter.c = 1;
   const choice = cpu.decideMatch(m);
   assert.equal(choice.attack, prey.uid);
-  const ends = { wipe: 0, time: 0 };
+  const ends = { wipe: 0, time: 0, intel: 0 };
   for (let g = 0; g < 30; g++) {
-    const mm = createMatch();
+    const mm = battleMatch();
     const cpus = [createCpu(0), createCpu(1)];
     let steps = 0;
     while (mm.phase !== 'over' && steps++ < 500) applyIntent(mm, mm.activeSeat, cpus[mm.activeSeat].decideMatch(mm));

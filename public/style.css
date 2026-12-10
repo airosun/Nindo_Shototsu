@@ -146,3 +146,16 @@ label.tog { display: inline-flex; gap: 8px; align-items: center; cursor: pointer
 .eff { color: var(--warn); font-weight: 800; } .adv { color: var(--good); } .dis { color: var(--bad); }
 .stats { display: flex; gap: 10px; flex-wrap: wrap; font-size: 13px; margin-top: 4px; }
 .stats b { color: var(--text); }
+
+/* ---------- phase 4: Intel ---------- */
+.tile.hideable { box-shadow: inset 0 0 0 2px #ffc83dcc; }
+.scroll { position: absolute; z-index: 4; font-size: calc(var(--tile) * .38); line-height: 1; pointer-events: none; filter: drop-shadow(0 1px 1px #000); }
+.tile .scroll { right: 2px; top: 2px; }
+.tile:not(:has(.unit)) .scroll { inset: 0; display: grid; place-items: center; font-size: calc(var(--tile) * .55); }
+.scroll i { position: absolute; right: -3px; bottom: -3px; font-style: normal; font-size: 10px; font-weight: 800; background: var(--accent2); color: #fff; border-radius: 4px; padding: 0 3px; }
+.scroll.enemy { filter: drop-shadow(0 0 3px var(--p1)); }
+.scroll.own.exposed { filter: drop-shadow(0 0 4px var(--bad)); }
+.scroll.gone { opacity: .35; filter: grayscale(1); }
+.tile.can-collect { outline: 3px solid var(--warn); outline-offset: -3px; }
+.tile.searched::after { content: '✓'; position: absolute; left: 3px; bottom: 1px; font-size: 10px; color: #fff8; pointer-events: none; }
+button.gold { background: var(--warn); border-color: var(--warn); color: #1a0e02; font-weight: 800; }

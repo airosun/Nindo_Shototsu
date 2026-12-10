@@ -76,7 +76,9 @@ export class RoomManager {
 
   /** The CPU's next battle intent, or null when it isn't the CPU's phase. */
   cpuIntent(room) {
-    if (!room.cpu || room.status !== 'playing' || room.match.activeSeat !== room.cpu.seat) return null;
+    if (!room.cpu || room.status !== 'playing') return null;
+    const m = room.match;
+    if (m.phase === 'setup' ? m.hidden[room.cpu.seat] : m.activeSeat !== room.cpu.seat) return null;
     return room.cpu.decideMatch(room.match);
   }
 

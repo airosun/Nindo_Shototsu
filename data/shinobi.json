@@ -1,5 +1,5 @@
 {
-  "_notes": "Placeholder cells. Stats are on a FEH-like scale. style: tai/weapon hit Def, nin/gen hit Res. nature: fire/wind/lightning/earth/water/none. moveType: standard|swift|aerial|heavy. range: 1 or 2. Kits arrive in phase 5.",
+  "_notes": "Placeholder cells. Stats are on a FEH-like scale. style: tai/weapon hit Def, nin/gen hit Res. nature: fire/wind/lightning/earth/water/none. moveType: standard|swift|aerial|heavy. range: 1 or 2. Kits arrive in phase 5. sensor: reveals enemy Intel within 2 tiles instead of 1.",
   "shinobi": [
     {
       "id": "naruto",
@@ -55,7 +55,8 @@
       "def": 24,
       "res": 28,
       "style": "nin",
-      "nature": "lightning"
+      "nature": "lightning",
+      "sensor": true
     },
     {
       "id": "shikamaru",
@@ -97,7 +98,8 @@
       "def": 38,
       "res": 30,
       "style": "nin",
-      "nature": "earth"
+      "nature": "earth",
+      "sensor": true
     },
     {
       "id": "deidara",

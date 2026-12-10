@@ -1,6 +1,6 @@
 // Match state and rules. Phase 2: deployment, movement, alternating single-unit phases, End Action, turn limit.
 import { readFileSync } from 'node:fs';
-import { loadMap, reachable, attackTiles, key, MOVE_TYPES } from './grid.js';
+import { loadMap, reachable, attackTiles, key, MOVE_TYPES, zoneFor, isFrontLine, inBounds } from './grid.js';
 import { simulate, distance } from './combat.js';
 
 const ROSTER = JSON.parse(readFileSync(new URL('../data/shinobi.json', import.meta.url), 'utf8'));
@@ -31,24 +31,89 @@ export function createMatch({ mapId, cells = ROSTER.placeholderCells, firstSeat 
         moveType: s.moveType, move: MOVE_TYPES[s.moveType].move, range: s.range,
         style: s.style, nature: s.nature,
         hp: s.hp, maxHp: s.hp, atk: s.atk, spd: s.spd, def: s.def, res: s.res,
-        r, c, acted: false, leader: i === 0,
+        sensor: !!s.sensor, r, c, acted: false, leader: i === 0,
       });
     });
   });
   return {
-    phase: 'battle', // setup (Intel hiding) is added in phase 4
+    phase: 'setup', // setup (both players hide Intel) → battle → over
     map, turn: 1, maxTurns: RULES.maxTurns,
     firstSeat, activeSeat: firstSeat,
     units,
-    intel: [[], []],
+    intel: [[], []], // per seat: { r, c, decoy, revealed, collected }
+    hidden: [false, false], // has each seat finished hiding its Intel?
+    searched: [[], []], // tiles each seat has checked for enemy Intel (public: anything there would be revealed)
     score: [{ intel: 0, ko: 0 }, { intel: 0, ko: 0 }],
-    log: [`Turn 1 begins. @${firstSeat} acts first.`],
+    log: ['Both players are hiding their Intel.'],
     winner: null, endReason: null,
   };
 }
 
 const alive = (m, seat) => m.units.filter(u => u.seat === seat && u.hp > 0);
 const canAct = (m, seat) => alive(m, seat).some(u => !u.acted);
+
+// ---------- Intel ----------
+const HIDE_TERRAIN = new Set(['.', 'F', 'G']); // tiles a Standard shinobi can stand on
+
+/** Tiles where a seat may hide scrolls: its Intel zone, on ground a shinobi can stand on. */
+export function hideableTiles(m, seat) {
+  const out = [];
+  for (let r = 0; r < m.map.rows; r++) for (let c = 0; c < m.map.cols; c++) {
+    if (zoneFor(r, seat, m.map.rows) === 'intel' && HIDE_TERRAIN.has(m.map.tiles[r][c])) out.push(key(r, c));
+  }
+  return out;
+}
+
+/** Returns a readable problem with a placement, or null if it follows every rule. */
+export function placementProblem(m, seat, scrolls) {
+  if (!Array.isArray(scrolls)) return 'Place your scrolls first.';
+  const real = scrolls.filter(x => !x.decoy), decoys = scrolls.filter(x => x.decoy);
+  if (real.length !== RULES.realScrolls || decoys.length !== RULES.decoys) return `Hide ${RULES.realScrolls} real scrolls and ${RULES.decoys} decoy.`;
+  const ok = new Set(hideableTiles(m, seat));
+  for (const x of scrolls) if (!ok.has(key(x.r, x.c))) return 'Scrolls go on open ground, forest or grass in your Intel zone.';
+  for (let i = 0; i < scrolls.length; i++) for (let j = i + 1; j < scrolls.length; j++) {
+    const a = scrolls[i], b = scrolls[j];
+    if (Math.max(Math.abs(a.r - b.r), Math.abs(a.c - b.c)) < 2) return 'Scrolls need at least 1 tile between them.';
+  }
+  if (!real.some(x => isFrontLine(x.r, seat, m.map.rows))) return 'At least 1 real scroll goes on your front line.';
+  return null;
+}
+
+/** A random legal placement (used by the CPU and the Randomize button). */
+export function randomPlacement(m, seat, rng = Math.random) {
+  const tiles = hideableTiles(m, seat).map(k => k.split(',').map(Number));
+  for (let tries = 0; tries < 2000; tries++) {
+    const pick = [...tiles].sort(() => rng() - 0.5).slice(0, RULES.realScrolls + RULES.decoys)
+      .map(([r, c], i) => ({ r, c, decoy: i >= RULES.realScrolls }));
+    if (!placementProblem(m, seat, pick)) return pick;
+  }
+  throw new Error('Could not find a legal placement.');
+}
+
+const revealRadius = u => (u.sensor ? 2 : 1);
+
+/** After a shinobi ends its move: reveal enemy scrolls in range and mark those tiles as searched. */
+function searchAround(m, u) {
+  const rad = revealRadius(u);
+  const seen = new Set(m.searched[u.seat]);
+  for (let dr = -rad; dr <= rad; dr++) for (let dc = -rad; dc <= rad; dc++) {
+    if (Math.abs(dr) + Math.abs(dc) > rad || !inBounds(m.map, u.r + dr, u.c + dc)) continue;
+    seen.add(key(u.r + dr, u.c + dc));
+  }
+  m.searched[u.seat] = [...seen];
+  for (const x of m.intel[1 - u.seat]) {
+    if (x.revealed || x.collected) continue;
+    if (Math.abs(x.r - u.r) + Math.abs(x.c - u.c) <= rad) {
+      x.revealed = true;
+      m.log.push(`@${u.seat}: ${u.name}${u.sensor ? ' senses' : ' finds'} a scroll at #${x.r},${x.c}#!`);
+    }
+  }
+}
+
+/** The enemy scroll a seat could collect on a tile: revealed, not yet collected. */
+function collectableAt(m, seat, r, c) {
+  return m.intel[1 - seat].find(x => x.r === r && x.c === c && x.revealed && !x.collected) || null;
+}
 
 /** Every legal intent for a seat right now (used by the CPU and for validation). */
 export function legalMoves(m, seat) {
@@ -60,6 +125,7 @@ export function legalMoves(m, seat) {
     for (const k of reachable(m.map, m.units, u).keys()) {
       const [r, c] = k.split(',').map(Number);
       out.push({ type: 'move', uid: u.uid, r, c });
+      if (collectableAt(m, seat, r, c)) out.push({ type: 'move', uid: u.uid, r, c, collect: true });
       for (const f of foes) if (distance({ r, c }, f) === u.range) out.push({ type: 'move', uid: u.uid, r, c, attack: f.uid });
     }
   }
@@ -69,10 +135,25 @@ export function legalMoves(m, seat) {
 /** Applies a seat's intent. Throws a readable error if it isn't legal. */
 export function applyIntent(m, seat, intent) {
   if (m.phase === 'over') throw new Error('The match is over.');
-  if (m.phase !== 'battle') throw new Error('The battle has not started.');
-  if (m.activeSeat !== seat) throw new Error("It's not your phase.");
   // Log tokens: @N = seat N's name, #r,c# = a tile; each client fills these in from its own side.
   const who = n => `@${n}`;
+  if (m.phase === 'setup') {
+    if (intent?.type !== 'hideIntel') throw new Error('Hide your Intel first.');
+    if (m.hidden[seat]) throw new Error('Your Intel is already hidden.');
+    const scrolls = (intent.scrolls || []).map(x => ({ r: Number(x.r), c: Number(x.c), decoy: !!x.decoy }));
+    const problem = placementProblem(m, seat, scrolls);
+    if (problem) throw new Error(problem);
+    m.intel[seat] = scrolls.map(x => ({ ...x, revealed: false, collected: false }));
+    m.hidden[seat] = true;
+    m.log.push(`${who(seat)} has hidden their Intel.`);
+    if (m.hidden[0] && m.hidden[1]) {
+      m.phase = 'battle';
+      m.log.push(`Turn 1 begins. @${m.firstSeat} acts first.`);
+    }
+    return;
+  }
+  if (m.phase !== 'battle') throw new Error('The battle has not started.');
+  if (m.activeSeat !== seat) throw new Error("It's not your phase.");
 
   if (intent?.type === 'move') {
     const u = m.units.find(x => x.uid === intent.uid);
@@ -86,12 +167,31 @@ export function applyIntent(m, seat, intent) {
       if (!foe || foe.seat === seat || foe.hp <= 0) throw new Error('That is not an enemy you can attack.');
       if (distance({ r, c }, foe) !== u.range) throw new Error(`${foe.name} is out of ${u.name}'s range from there.`);
     }
+    let scroll = null;
+    if (intent.collect) {
+      if (foe) throw new Error('Collect replaces the attack: pick one.');
+      scroll = collectableAt(m, seat, r, c);
+      if (!scroll) throw new Error('There is no revealed enemy scroll on that tile.');
+    }
     const stayed = u.r === r && u.c === c;
     u.r = r; u.c = c; u.acted = true;
     if (!stayed) m.log.push(`${who(seat)}: ${u.name} moves to #${r},${c}#.`);
     if (foe) resolveCombat(m, u, foe);
-    else if (stayed) m.log.push(`${who(seat)}: ${u.name} waits.`);
+    if (scroll) {
+      scroll.collected = true;
+      if (scroll.decoy) m.log.push(`${who(seat)}: ${u.name} collects the scroll at #${r},${c}#... it's a decoy!`);
+      else {
+        m.score[seat].intel += 1;
+        m.log.push(`${who(seat)}: ${u.name} collects real Intel at #${r},${c}#! (${m.score[seat].intel}/${RULES.realScrolls})`);
+      }
+    } else if (!foe && stayed) m.log.push(`${who(seat)}: ${u.name} waits.`);
+    if (u.hp > 0) searchAround(m, u);
     if (checkWipe(m)) return;
+    if (m.score[seat].intel >= RULES.realScrolls) {
+      m.phase = 'over'; m.endReason = 'intel'; m.winner = seat;
+      m.log.push(`${who(seat)} collects all ${RULES.realScrolls} enemy Intel and wins!`);
+      return;
+    }
   } else if (intent?.type === 'endAction') {
     for (const u of alive(m, seat)) u.acted = true;
     m.log.push(`${who(seat)} ends their action.`);
@@ -170,6 +270,9 @@ export function matchView(m, seat) {
   const enemyIntel = m.intel[enemy]
     .filter(i => i.revealed || i.collected)
     .map(i => ({ r: i.r, c: i.c, revealed: true, collected: i.collected, ...(i.collected ? { decoy: i.decoy } : {}) }));
+  const setup = m.phase === 'setup'
+    ? { hidden: m.hidden, hideable: hideableTiles(m, seat), rules: RULES }
+    : null;
   // Every living unit's move tiles and threat range (for range previews and the danger zone).
   const reach = {};
   for (const u of m.units.filter(x => x.hp > 0)) {
@@ -189,13 +292,17 @@ export function matchView(m, seat) {
         });
         if (from.length) targets[f.uid] = { from, forecast: simulate(u, f, { r: f.r + u.range, c: f.c }) };
       }
-      options[u.uid] = { moves: reach[u.uid].moves, targets };
+      const collect = reach[u.uid].moves.filter(k => {
+        const [r, c] = k.split(',').map(Number);
+        return collectableAt(m, seat, r, c);
+      });
+      options[u.uid] = { moves: reach[u.uid].moves, targets, collect };
     }
   }
   return {
     phase: m.phase, map: m.map, turn: m.turn, maxTurns: m.maxTurns,
     activeSeat: m.activeSeat, units: m.units, options, reach, lastCombat: m.lastCombat || null,
-    intel: { own: ownIntel, enemy: enemyIntel },
+    intel: { own: ownIntel, enemy: enemyIntel }, setup, searched: m.searched[seat],
     score: m.score, log: m.log.slice(-30), winner: m.winner, endReason: m.endReason,
   };
 }

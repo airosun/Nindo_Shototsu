@@ -111,8 +111,113 @@ const MOVE_NAMES = { standard: 'Standard', swift: 'Swift', aerial: 'Aerial', hea
 const COLS = 'ABCDEFGH';
 const tileLabel = (r, c) => (view.you === 0 ? `${COLS[c]}${10 - r}` : `${COLS[7 - c]}${r + 1}`);
 
+// ---------- Intel hiding (setup) ----------
+let plan = [];        // [{ r, c, decoy }]
+let planMode = 'real';
+
+function planProblem(m) {
+  const rules = m.setup.rules;
+  const real = plan.filter(x => !x.decoy), decoys = plan.filter(x => x.decoy);
+  if (real.length < rules.realScrolls || decoys.length < rules.decoys)
+    return `Place ${rules.realScrolls - real.length} more real scroll(s) and ${rules.decoys - decoys.length} more decoy.`;
+  for (let i = 0; i < plan.length; i++) for (let j = i + 1; j < plan.length; j++)
+    if (Math.max(Math.abs(plan[i].r - plan[j].r), Math.abs(plan[i].c - plan[j].c)) < 2) return 'Scrolls need at least 1 tile between them.';
+  const front = r => (view.you === 0 ? m.map.rows - 1 - r : r) === m.map.rows / 2 - 1;
+  if (!real.some(x => front(x.r))) return 'At least 1 real scroll goes on your front line (dashed row).';
+  return null;
+}
+
+function randomPlan(m) {
+  const tiles = m.setup.hideable.map(k => k.split(',').map(Number));
+  for (let t = 0; t < 3000; t++) {
+    plan = [...tiles].sort(() => Math.random() - 0.5).slice(0, 4).map(([r, c], i) => ({ r, c, decoy: i === 3 }));
+    if (!planProblem(m)) return;
+  }
+  plan = [];
+}
+
+function boardTiles(m, decorate) {
+  const flip = view.you === 1;
+  const rows = [...Array(m.map.rows).keys()], cols = [...Array(m.map.cols).keys()];
+  const order = flip ? [...rows].reverse() : rows;
+  const colOrder = flip ? [...cols].reverse() : cols;
+  const fromBack = (r, seat) => (seat === 0 ? m.map.rows - 1 - r : r);
+  return order.map(r => colOrder.map(c => {
+    const k = `${r},${c}`;
+    const t = TERRAIN[m.map.tiles[r][c]];
+    const mine = fromBack(r, view.you), theirs = fromBack(r, 1 - view.you);
+    const cls = ['tile', t.cls];
+    if (mine <= 1) cls.push('zone-deploy-own');
+    else if (theirs <= 1) cls.push('zone-deploy-enemy');
+    else if (mine <= 4) cls.push('zone-intel-own');
+    if (mine === 4) cls.push('front');
+    const extra = decorate(r, c, k, cls) || '';
+    return `<div class="${cls.join(' ')}" data-k="${k}"><span class="glyph">${t.glyph}</span>${extra}</div>`;
+  }).join('')).join('');
+}
+
+function renderSetup() {
+  const m = view.match;
+  const done = m.setup.hidden[view.you];
+  const unitAt = new Map(m.units.map(u => [`${u.r},${u.c}`, u]));
+  const hideable = new Set(m.setup.hideable);
+  if (done) plan = m.intel.own.map(x => ({ r: x.r, c: x.c, decoy: x.decoy }));
+  const tiles = boardTiles(m, (r, c, k, cls) => {
+    const p = plan.find(x => x.r === r && x.c === c);
+    if (!done && hideable.has(k)) cls.push('hideable');
+    const u = unitAt.get(k);
+    let html = u ? `<div class="unit ${u.seat === view.you ? 'own' : 'enemy'}"><img src="sprites/${esc(u.sprite)}" alt="${esc(u.name)}" draggable="false">${u.leader ? '<span class="crown">★</span>' : ''}</div>` : '';
+    if (p) html += `<span class="scroll own ${p.decoy ? 'decoy' : ''}">📜${p.decoy ? '<i>D</i>' : ''}</span>`;
+    return html;
+  });
+  const real = plan.filter(x => !x.decoy).length, decoys = plan.filter(x => x.decoy).length;
+  const rules = m.setup.rules;
+  const problem = planProblem(m);
+  const opp = view.seats[1 - view.you];
+  app.innerHTML = `
+    ${topbar('<button class="ghost" id="leave">Leave</button>')}
+    <div class="wrap"><div class="match">
+      <h2>Hide your Intel</h2>
+      ${done
+        ? `<div class="phase own">Intel hidden. Waiting for ${esc(opp?.name)}…</div>`
+        : `<p class="muted small note">Tap the highlighted tiles in your Intel zone. ${rules.realScrolls} real scrolls and ${rules.decoys} decoy, at least 1 tile apart, with at least 1 real scroll on your front line. Tap a scroll to pick it up again.</p>
+           <div class="actionbar">
+             <button class="pill toggle ${planMode === 'real' ? 'on' : ''}" id="mode-real">Real scroll · ${rules.realScrolls - real} left</button>
+             <button class="pill toggle ${planMode === 'decoy' ? 'on' : ''}" id="mode-decoy">Decoy · ${rules.decoys - decoys} left</button>
+           </div>`}
+      <div class="board">${tiles}</div>
+      ${done ? '' : `<div class="err">${problem && plan.length === 4 ? esc(problem) : ''}</div>
+        <div class="actionbar"><button id="random">Randomize</button><button id="clear" class="ghost">Clear</button>
+        <button class="primary" id="hide" ${problem ? 'disabled' : ''}>Confirm hiding spots</button></div>`}
+    </div></div>`;
+  document.getElementById('leave').onclick = leave;
+  if (done) return;
+  document.getElementById('mode-real').onclick = () => { planMode = 'real'; render(); };
+  document.getElementById('mode-decoy').onclick = () => { planMode = 'decoy'; render(); };
+  document.getElementById('random').onclick = () => { randomPlan(m); render(); };
+  document.getElementById('clear').onclick = () => { plan = []; render(); };
+  document.getElementById('hide').onclick = () => act({ type: 'hideIntel', scrolls: plan });
+  app.querySelector('.board').onclick = e => {
+    const tile = e.target.closest('.tile');
+    if (!tile || !hideable.has(tile.dataset.k)) return;
+    const [r, c] = tile.dataset.k.split(',').map(Number);
+    const i = plan.findIndex(x => x.r === r && x.c === c);
+    if (i >= 0) plan.splice(i, 1);
+    else {
+      const left = mode => (mode === 'real' ? rules.realScrolls - plan.filter(x => !x.decoy).length : rules.decoys - plan.filter(x => x.decoy).length);
+      if (left(planMode) <= 0) planMode = planMode === 'real' ? 'decoy' : 'real';
+      if (left(planMode) <= 0) return toast('All scrolls placed. Tap one to move it.');
+      plan.push({ r, c, decoy: planMode === 'decoy' });
+      if (left(planMode) <= 0) planMode = planMode === 'real' ? 'decoy' : 'real';
+    }
+    render();
+  };
+}
+
 function renderMatch() {
   const m = view.match;
+  if (m.phase === 'setup') return renderSetup();
+  plan = [];
   const myPhase = m.phase === 'battle' && m.activeSeat === view.you;
   if (!myPhase || (selected && !m.options[selected])) { selected = null; target = null; attackTarget = null; }
   if (inspect && !m.units.some(u => u.uid === inspect && u.hp > 0)) inspect = null;
@@ -133,6 +238,8 @@ function renderMatch() {
   const dangerSet = new Set();
   if (showDanger) for (const u of m.units) if (u.hp > 0 && u.seat !== view.you) for (const k of m.reach[u.uid].threat) dangerSet.add(k);
   const targetable = new Set(Object.keys(opt?.targets || {}));
+  const collectSet = new Set(opt?.collect || []);
+  const searchedSet = new Set(m.searched || []);
 
   const tiles = order.map(r => colOrder.map(c => {
     const k = `${r},${c}`;
@@ -148,6 +255,15 @@ function renderMatch() {
     if (atkSet.has(k)) cls.push(faint ? 'see-attack' : 'can-attack');
     if (dangerSet.has(k)) cls.push('danger');
     if (target === k) cls.push('target');
+    if (collectSet.has(k)) cls.push('can-collect');
+    if (searchedSet.has(k) && fromBack(r, 1 - view.you) >= 2 && fromBack(r, 1 - view.you) <= 4) cls.push('searched');
+    const ownScroll = m.intel.own.find(x => x.r === r && x.c === c);
+    const foeScroll = m.intel.enemy.find(x => x.r === r && x.c === c);
+    const scroll = ownScroll
+      ? `<span class="scroll own ${ownScroll.decoy ? 'decoy' : ''} ${ownScroll.collected ? 'gone' : ''} ${ownScroll.revealed ? 'exposed' : ''}" title="${ownScroll.decoy ? 'Your decoy' : 'Your Intel'}${ownScroll.revealed ? ' (revealed)' : ''}">📜${ownScroll.decoy ? '<i>D</i>' : ''}</span>`
+      : foeScroll
+        ? `<span class="scroll enemy ${foeScroll.collected ? 'gone' : ''}" title="Enemy scroll">📜${foeScroll.collected && foeScroll.decoy ? '<i>D</i>' : ''}</span>`
+        : '';
     let u = unitAt.get(k);
     if (selected && target) {
       const sel = m.units.find(x => x.uid === selected);
@@ -159,7 +275,7 @@ function renderMatch() {
         ${u.leader ? '<span class="crown" title="Cell Leader">★</span>' : ''}
         <span class="hpbar"><i style="width:${Math.round((u.hp / u.maxHp) * 100)}%"></i></span>
       </div>` : '';
-    return `<div class="${cls.join(' ')}" data-k="${k}"><span class="glyph">${t.glyph}</span>${unit}</div>`;
+    return `<div class="${cls.join(' ')}" data-k="${k}"><span class="glyph">${t.glyph}</span>${scroll}${unit}</div>`;
   }).join('')).join('');
 
   const opp = view.seats[1 - view.you];
@@ -168,7 +284,8 @@ function renderMatch() {
   let bar;
   if (m.phase === 'over') {
     const res = m.winner === null ? 'Draw' : m.winner === view.you ? 'Victory' : 'Defeat';
-    bar = `<div class="result ${res.toLowerCase()}">${res}</div><button class="primary" id="leave2">Back to title</button>`;
+    const why = { intel: 'Full Intel', wipe: 'Wipe-out', time: 'Time-out' }[m.endReason] || '';
+    bar = `<div class="result ${res.toLowerCase()}">${res}</div><span class="pill">${why}</span><button class="primary" id="leave2">Back to title</button>`;
   } else if (!myPhase) {
     bar = `<div class="phase enemy">${esc(opp?.name)}'s phase…</div>`;
   } else if (sel && attackTarget) {
@@ -185,7 +302,8 @@ function renderMatch() {
       <button class="danger" id="attack">Attack</button><button class="ghost" id="cancel">Cancel</button>`;
   } else if (sel && target) {
     bar = `<div class="phase own">Move ${esc(sel.name)} to ${tileLabel(...target.split(',').map(Number))}?</div>
-      <button class="primary" id="confirm">Wait here</button><button class="ghost" id="cancel">Cancel</button>`;
+      ${collectSet.has(target) ? '<button class="primary gold" id="collect">Collect scroll</button>' : ''}
+      <button class="${collectSet.has(target) ? '' : 'primary'}" id="confirm">Wait here</button><button class="ghost" id="cancel">Cancel</button>`;
   } else if (sel) {
     bar = `<div class="phase own">Pick a blue tile${targetable.size ? ' or an enemy to attack' : ''} for ${esc(sel.name)}.</div><button class="ghost" id="cancel">Cancel</button>`;
   } else {
@@ -202,6 +320,7 @@ function renderMatch() {
       <div class="hud">
         <span class="pill">vs <b>${esc(opp?.name)}</b></span>
         <span class="pill">Turn <b>${m.turn}</b> / ${m.maxTurns}</span>
+        <span class="pill">Intel <b>${m.score[view.you].intel}</b>/3 – ${m.score[1 - view.you].intel}/3</span>
         <span class="pill">KOs <b>${m.score[view.you].ko}</b> – ${m.score[1 - view.you].ko}</span>
         <button class="pill toggle ${showDanger ? 'on' : ''}" id="danger">Danger zone</button>
       </div>
@@ -238,6 +357,11 @@ function renderMatch() {
   document.getElementById('attack')?.addEventListener('click', () => {
     const [r, c] = target.split(',').map(Number);
     act({ type: 'move', uid: selected, r, c, attack: attackTarget });
+    selected = null; target = null; attackTarget = null;
+  });
+  document.getElementById('collect')?.addEventListener('click', () => {
+    const [r, c] = target.split(',').map(Number);
+    act({ type: 'move', uid: selected, r, c, collect: true });
     selected = null; target = null; attackTarget = null;
   });
   document.getElementById('confirm')?.addEventListener('click', () => {

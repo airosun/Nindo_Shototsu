@@ -1,0 +1,26 @@
+{
+  "_legend": {
+    ".": "open ground",
+    "F": "forest (costs 2 for Standard and Swift)",
+    "W": "water (Aerial and Water Walking only)",
+    "C": "cliff or wall (Aerial only)",
+    "G": "tall grass (can't be targeted from 3+ tiles)",
+    "R": "ruins (blocks; breaks after one 20+ hit)"
+  },
+  "_notes": "Row 0 is the top (seat 1's back edge), row 9 the bottom (seat 0's back edge). Only the top 5 rows are written; the bottom 5 are the top rotated 180 degrees, so both halves play the same.",
+  "maps": [
+    {
+      "id": "konoha-forest",
+      "name": "Konoha Forest",
+      "cols": 8,
+      "rows": 10,
+      "half": [
+        "........",
+        "..F..F..",
+        ".F....G.",
+        "..R..F..",
+        "F..CC..W"
+      ]
+    }
+  ]
+}

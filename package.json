@@ -1,13 +1,14 @@
 {
   "name": "nindo-shototsu",
-  "version": "0.1.0",
-  "description": "Nindō Shōtotsu (忍道衝突) — a 1v1 Naruto grid battler where every shinobi plays their own signature mechanic.",
+  "version": "0.2.0",
+  "description": "Nindō Shōtotsu (忍道衝突) — online 4v4 Naruto grid tactics in the style of FEH Summoner Duels, with hidden Intel.",
   "type": "module",
   "scripts": {
-    "start": "node server.js",
-    "test": "node --test tests/*.test.js",
-    "sim": "node scripts/sim.js",
-    "balance": "node scripts/balance.js 20"
+    "start": "node server/index.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "socket.io": "^4.8.1"
   },
   "engines": { "node": ">=18" },
   "license": "UNLICENSED"

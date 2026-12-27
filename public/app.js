@@ -125,11 +125,11 @@ function howTo() {
   <h3>Your turn</h3><p>Move each shinobi and give it an action, then lock in. Everyone moves first. Then actions go off from your fastest shinobi to your slowest.</p>
   <p>Speed under 100 moves 1 lane, 100 or more moves 2, and 140 or more moves 3. Drag a shinobi to a lane, or tap it and then tap the lane.</p>
   <p>Attacks aim at lanes, not shinobi. If a target slips away, slower allies aiming at that lane miss.</p>
-  <h3>Chakra</h3><p>Everyone gains 15 each turn, and 10 for landing a basic. Jutsu cost chakra and have cooldowns. A secret technique takes the full bar of 100.</p>
+  <h3>Chakra</h3><p>Everyone on the field gains 15 each turn, and 10 for landing a basic. Jutsu cost chakra and have cooldowns. A secret technique takes the full bar of 100.</p>
   <h3>Substitution ${ICON.log}</h3><p>When you are about to be hit, the battle stops and you choose: take the hit, or spend 1 stock and 15 chakra to take only 30% of the damage, ignore added effects and slip to an open lane in your movement range. Stocks never refill. Secret techniques cost 2 stocks, and genjutsu can't be substituted.</p>
   <h3>Joint attacks ${ICON.combo}</h3><p>Drag a shinobi onto an ally in range. The ally leads, both use their action, and it goes off at the slower one's Speed. A support attack is free. A combo jutsu costs both 25 chakra.</p>
   <h3>The ground</h3>${Object.entries(GROUND).map(([k, x]) => `<p>${ICON[k]} <b>${x[0]}.</b> ${x[1]}</p>`).join('')}<p>${ICON.trap} <b>Paper Bomb.</b> Hidden from the enemy. It goes off when someone stops in the lane, even by substituting, and can't be substituted. Clear Ground removes traps and ground effects.</p>
-  <h3>Reserve</h3><p>Swapping takes the place of a move, and the newcomer can act right away. Then wait a turn before swapping again. After a knockout, your reserve comes in free on your next turn.</p>
+  <h3>Reserve</h3><p>Swapping takes the place of a move, and the newcomer can act right away. A shinobi comes in from reserve with ${RULES.chakraEnter} chakra. Then wait a turn before swapping again. After a knockout, your reserve comes in free on your next turn.</p>
   <h3>Long battles</h3><p>If a battle reaches turn ${RULES.maxTurns}, the cell with more of its HP left wins.</p>
   <h3>Status effects</h3>${Object.entries(STATUS).map(([k, x]) => `<p>${ICON[k]} <b>${x[0]}.</b> ${x[1]}</p>`).join('')}`);
 }
@@ -317,19 +317,19 @@ const say = t => { const el = $('#say'); if (el) el.innerHTML = t; };
 function planPanel() {
   const m = M(), f = field(), u = plan.sel && unit(plan.sel); if (!u) return '';
   const s = BY_ID[u.id], joined = plan.orders.join[u.uid], mate = mateOf(f, u.uid), cur = plan.orders.act[u.uid];
-  const kinds = mate ? ['support', 'combo'] : u.clone ? ['basic', 'tool', 'clear'] : ['basic', 'tool', 'j1', ...(s.passive.id === 'copy' ? ['copy'] : []), 'j2', 'secret', 'mold', 'clear'];
+  const kinds = mate ? ['support', 'combo'] : u.clone ? ['basic', 'tool', 'mold', 'clear'] : ['basic', 'tool', 'j1', ...(s.passive.id === 'copy' ? ['copy'] : []), 'j2', 'secret', 'mold', 'clear'];
   const btn = k => {
     const a = E.actionOf(m, u, k, mate), why = E.actProblem(m, f, u, k);
-    const nm = a ? a.name : 'Copy Ninja', sub = why || [a.cost ? `${a.cost} chakra` : '', a.power ? `${u.clone ? a.power / 2 : a.power} power` : '', a.copied ? `from ${a.copied}` : '', k === 'mold' ? '+25 chakra' : k === 'clear' ? 'Your lane and beside' : ''].filter(Boolean).join(', ') || shapeText(a);
+    const nm = a ? a.name : 'Copy Ninja', sub = why || [a.cost ? `${a.cost} chakra` : '', a.power ? `${u.clone && !a.combo ? a.power / 2 : a.power} power` : '', a.copied ? `from ${a.copied}` : '', k === 'mold' ? `+${E.moldAmount(u)} chakra${u.clone ? ` for ${BY_ID[u.id].name}` : ''}` : k === 'clear' ? 'Your lane and beside' : ''].filter(Boolean).join(', ') || shapeText(a);
     const tl = cur?.kind === k && cur.target !== undefined ? `Lane ${cur.target + 1}, ` : '';
     return `<button class="act ${k} ${cur?.kind === k ? 'on' : ''} ${plan.aim?.kind === k ? 'aiming' : ''}" data-kind="${k}" ${why ? 'disabled' : ''}>${ICON[k]}<b>${a?.nature ? ICON[a.nature] : ''} ${esc(nm)}</b><span class="sub">${tl}${esc(sub)}</span></button>`;
   };
-  const near = E.fielded(m, me()).concat(f.enter || [], f.swapIn || []).filter(x => x !== u && !x.clone && x.uid in f.pos && !u.clone);
+  const near = E.fielded(m, me()).concat(f.enter || [], f.swapIn || []).filter(x => x !== u && x.uid in f.pos);
   const extras = [], breaks = [];
   if (joined) extras.push(`<button data-unjoin="${u.uid}">Cancel joint attack</button>`);
   else if (mate) extras.push(`<button data-unjoin="${mate.uid}">Cancel joint attack</button>`);
-  else if (f.able(u) && !u.clone) for (const x of near) { const from = u.lane ?? f.pos[u.uid]; if (f.able(x) && !plan.orders.join[x.uid] && !f.mates[x.uid] && Math.abs(from - f.pos[x.uid]) <= (reachOf(f, u) === 9 ? 0 : reachOf(f, u))) extras.push(`<button data-join="${x.uid}">${ICON.combo} Join ${esc(BY_ID[x.id].name)}</button>`); }
-  if (u.st.trapped === 1 && !f.freed.has(u.uid)) for (const by of [u, ...near.filter(x => x.lane !== null && Math.abs(x.lane - u.lane) === 1 && !x.st.trapped)]) if (f.chakra[by.uid] >= RULES.breakCost) breaks.push(`<button class="primary" data-break="${by.uid}">Break genjutsu${by === u ? '' : ` with ${esc(BY_ID[by.id].name)}`} (20 chakra)</button>`);
+  else if (f.able(u)) for (const x of near) { const from = u.lane ?? f.pos[u.uid]; if (f.able(x) && !plan.orders.join[x.uid] && !f.mates[x.uid] && Math.abs(from - f.pos[x.uid]) <= (reachOf(f, u) === 9 ? 0 : reachOf(f, u))) extras.push(`<button data-join="${x.uid}">${ICON.combo} Join ${esc(E.nameOf(x))}</button>`); }
+  if (u.st.trapped === 1 && !f.freed.has(u.uid)) for (const by of [u, ...near.filter(x => !x.clone && x.lane !== null && Math.abs(x.lane - u.lane) === 1 && !x.st.trapped)]) if (f.chakra[by.uid] >= RULES.breakCost) breaks.push(`<button class="primary" data-break="${by.uid}">Break genjutsu${by === u ? '' : ` with ${esc(BY_ID[by.id].name)}`} (20 chakra)</button>`);
   if (f.freed.has(u.uid)) extras.push('<button class="on" data-unbreak>Genjutsu broken. Undo</button>');
   if (s.passive.id === 'weights' && !u.clone && !u.used.weights && u.lane !== null) extras.push(`<button data-weights class="${plan.orders.weights.includes(u.uid) ? 'on' : ''}">${ICON.weights} Drop the Weights</button>`);
   const res = E.reserve(m, me());
@@ -337,7 +337,7 @@ function planPanel() {
   if (plan.orders.swap) extras.push('<button class="on" data-unswap>Undo swap</button>');
   if (u.uid in plan.orders.place && f.enter !== u) extras.push('<button data-stay>Undo move</button>');
   const lead = joined && unit(joined);
-  return `<div class="panel"><div class="phead"><img src="${face(u.id)}" alt=""><div style="flex:1"><div class="n">${esc(E.nameOf(u))} <span class="muted small">Speed ${u.clone ? unit(u.of).speed : f.speed[u.uid]}</span></div><div class="small muted">${u.clone ? 'Half damage' : `${f.chakra[u.uid]} chakra, ${u.stocks} stock${u.stocks === 1 ? '' : 's'}`}${f.enter === u ? '. Coming in: pick a lane' : ''}</div></div><button data-info="${u.uid}">Details</button></div>
+  return `<div class="panel"><div class="phead"><img src="${face(u.id)}" alt=""><div style="flex:1"><div class="n">${esc(E.nameOf(u))} <span class="muted small">Speed ${u.clone ? unit(u.of).speed : f.speed[u.uid]}</span></div><div class="small muted">${u.clone ? `Half damage. Uses ${BY_ID[u.id].name}'s ${f.chakra[u.of]} chakra` : `${f.chakra[u.uid]} chakra, ${u.stocks} stock${u.stocks === 1 ? '' : 's'}`}${f.enter === u ? '. Coming in: pick a lane' : ''}</div></div><button data-info="${u.uid}">Details</button></div>
     ${troubleHtml(f, u)}${breaks.length ? `<div class="breaks">${breaks.join('')}</div>` : ''}${joined ? `<p style="margin:4px 0 8px">Joining ${esc(E.nameOf(lead))}. Choose the attack from ${esc(E.nameOf(lead))}.</p>` : `<div class="acts">${kinds.map(btn).join('')}</div>`}${extras.length ? `<div class="extras">${extras.join('')}</div>` : ''}</div>`;
 }
 const pickedLane = () => (subPick.n === M().n ? subPick.lane : null);
@@ -396,7 +396,7 @@ const endDrag = (e, cancel) => {
   const d = drag; drag = null; if (!d) return; d.g?.remove();
   const t = laneAt(e.clientX, e.clientY);
   if (!d.on) { if (!cancel && t && t.seat === d.seat && t.lane === d.lane) tapLane(d.seat, d.lane); return; }
-  if (!cancel && t?.seat === me() && planning() && t.lane !== d.lane) { const there = planSnap().units.find(u => u.seat === me() && u.lane === t.lane && !u.ko); if (there && !there.clone && !unit(d.uid).clone) joinTo(d.uid, there.uid); else if (there) toast("Clones can't take part in joint attacks."); else moveTo(d.uid, t.lane); }
+  if (!cancel && t?.seat === me() && planning() && t.lane !== d.lane) { const there = planSnap().units.find(u => u.seat === me() && u.lane === t.lane && !u.ko); if (there) joinTo(d.uid, there.uid); else moveTo(d.uid, t.lane); }
   render();
 };
 document.addEventListener('pointerup', e => endDrag(e)); document.addEventListener('pointercancel', e => endDrag(e, true));

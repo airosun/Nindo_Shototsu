@@ -43,7 +43,7 @@ export function createMatch({ teams, first = 0, rng = Math.random }) {
     lo: 0, hi: LANES - 1, closing: null, swapTurn: [-9, -9], lastJ1: [null, null], clones: 0,
     steps: [], prompt: null, events: [], n: 0,
   };
-  for (const u of m.units) if (u.seat !== first) u.chakra += RULES.chakraSecond;
+  for (const u of m.units) if (u.lane === null) u.chakra = enterChakra(u); else if (u.seat !== first) u.chakra += RULES.chakraSecond;
   for (const u of m.units) if (u.lane !== null && BY_ID[u.id].passive.id === 'ahead') {
     const open = openLanes(m).filter(l => !unitAt(m, other(u.seat), l) && !m.sides[other(u.seat)][l].trap);
     if (open.length) m.sides[other(u.seat)][open[Math.floor(rng() * open.length)]].trap = { by: u.uid, seat: u.seat, power: BY_ID[u.id].tool.power };
@@ -53,6 +53,10 @@ export function createMatch({ teams, first = 0, rng = Math.random }) {
 }
 
 /* ---------- lookups ---------- */
+/** Chakra a shinobi has when coming in from reserve. The bench neither gains nor loses any. */
+export const enterChakra = u => BY_ID[u.id].passive.enter ?? RULES.chakraEnter;
+/** Whoever pays for this shinobi's chakra: a clone draws on the one who made it. */
+export const purse = (m, u) => (u.clone ? get(m, u.of) : u);
 export const get = (m, uid) => m.units.find(u => u.uid === uid);
 export const nameOf = u => (u.clone ? `${BY_ID[u.id].name}'s clone` : BY_ID[u.id].name);
 export const unitAt = (m, seat, lane) => m.units.find(u => u.seat === seat && u.lane === lane && !u.ko);
@@ -63,6 +67,7 @@ export const openLanes = m => Array.from({ length: LANES }, (_, i) => i).filter(
 export const isOpen = (m, l) => Number.isInteger(l) && l >= m.lo && l <= m.hi;
 /** The reserve has to come in when a starter has fallen. */
 export const mustEnter = (m, seat) => { const r = reserve(m, seat); return r && fielded(m, seat).filter(u => !u.clone).length < RULES.field ? r : null; };
+export const moldAmount = u => Math.round(RULES.mold * (u.clone ? RULES.cloneMold : 1));
 export const canAct = u => !u.ko && !u.st.trapped && u.st.spent !== 1 && !u.fresh;
 export function moveOf(m, u, speed = u.speed) {
   if (u.lane === null || u.st.rooted || u.st.held || u.fresh) return 0;
@@ -80,7 +85,7 @@ export function actionOf(m, u, kind, mate = null) {
   else if (kind === 'mold') a = MOLD;
   else if (kind === 'clear') a = CLEAR;
   else if (kind === 'support') a = SUPPORT;
-  else if (kind === 'combo') { if (!mate) return null; a = comboFor(u.id, mate.id); }
+  else if (kind === 'combo') { if (!mate) return null; const cl = !!(u.clone || mate.clone); a = comboFor(u.id, mate.id, cl); if (cl) a = { ...a, power: Math.round(a.power * RULES.cloneCombo), ...(a.splash ? { splash: Math.round(a.splash * RULES.cloneCombo) } : {}) }; }
   else if (kind === 'copy') {
     const from = m.lastJ1[other(u.seat)];
     if (d.passive.id !== 'copy' || !from) return null;
@@ -130,7 +135,7 @@ export function damage(m, u, t, a, power) {
   const d = BY_ID[u.id], guard = a.stat === 'tai' ? t.def : t.res;
   let x = power * (100 + d[a.stat]) / (100 + guard) * natureMult(a.nature, BY_ID[t.id].nature);
   if (a.nature === 'lightning' && t.lane !== null && m.sides[t.seat][t.lane].ground?.k === 'wet') x *= RULES.wet;
-  if (u.clone) x *= RULES.cloneDamage;
+  if (u.clone && !a.combo) x *= RULES.cloneDamage; // combo jutsu are already scaled
   if (d.passive.id === 'pursuit' && t.subTurn >= m.turn - 2) x *= RULES.pursuit;
   if (a.basic && u.st.hundred) x *= 1.5;
   if (u.st.dazed) x *= 0.75;
@@ -164,7 +169,7 @@ function startTurn(m, opening = false) {
   if (m.closing && m.turn >= m.closing.at) closeLanes(m);
   for (const u of m.units) if (u.seat === s && !u.ko) {
     delete u.st.mist; delete u.st.counter; delete u.fresh;
-    if (!u.clone) u.chakra = clamp(u.chakra + RULES.chakraTurn, 0, RULES.chakraMax);
+    if (!u.clone && u.lane !== null) u.chakra = clamp(u.chakra + RULES.chakraTurn, 0, RULES.chakraMax);
     for (const k of Object.keys(u.cd)) if (--u.cd[k] <= 0) delete u.cd[k];
   }
   ev(m, 'turn', { seat: s });
@@ -293,7 +298,7 @@ export function planField(m, seat, raw = {}) {
     pos[enter.uid] = free.sort((a, b) => Math.abs(a - 3) - Math.abs(b - 3))[0];
   }
   const lanes = Object.values(pos); if (new Set(lanes).size !== lanes.length) return bad("Two shinobi can't share a lane.");
-  const able = u => !u.clone && own(pos, u.uid) && u.st.spent !== 1 && !(u.st.trapped && !freed.has(u.uid));
+  const able = u => !u.fresh && own(pos, u.uid) && u.st.spent !== 1 && !(u.st.trapped && !freed.has(u.uid));
   const mates = {};
   for (const [id, lead] of Object.entries(o.join)) {
     const u = find(id), l = find(lead);
@@ -304,22 +309,32 @@ export function planField(m, seat, raw = {}) {
     if (Math.abs(from - pos[lead]) > range) return bad(`${nameOf(u)} can't reach ${nameOf(l)}.`);
     mates[lead] = id;
   }
-  return { o, pos, chakra, speed, freed, mates, enter, swapIn, able: u => (u.clone ? own(pos, u.uid) && !u.fresh : able(u)) };
+  return { o, pos, chakra, speed, freed, mates, enter, swapIn, able };
 }
 
+/** What a planned action costs, by who pays. */
+function bill(m, f, id, kind) {
+  const u = get(m, id), mate = f.mates[id] && get(m, f.mates[id]), a = actionOf(m, u, kind, mate), out = {}; if (!a) return out;
+  out[purse(m, u).uid] = a.cost;
+  if (kind === 'combo') { const p = purse(m, mate).uid; out[p] = (out[p] || 0) + a.cost; }
+  return out;
+}
+/** Chakra left in someone's purse once everyone else's planned actions are paid for. */
+export function budget(m, f, payer, except) {
+  return Object.entries(f.o.act).reduce((left, [id, x]) => (x && id !== except && id in f.pos ? left - (bill(m, f, id, x.kind)[payer] || 0) : left), f.chakra[payer]);
+}
 /** Why this action can't be used right now, or null. */
 export function actProblem(m, f, u, kind) {
   if (!f.able(u)) return u.st.spent === 1 ? 'Recovering' : u.st.trapped ? 'Trapped in genjutsu' : u.fresh ? 'Ready next turn' : "Can't act";
   if (own(f.o.join, u.uid)) return 'Joining an ally';
   const mate = f.mates[u.uid] && get(m, f.mates[u.uid]);
   if ((kind === 'support' || kind === 'combo') !== !!mate) return mate ? 'Leading a joint attack' : 'Needs a partner';
-  if (u.clone && !['basic', 'tool', 'clear'].includes(kind)) return "Clones can't do that";
+  if (u.clone && !['basic', 'tool', 'clear', 'mold', 'support', 'combo'].includes(kind)) return "Clones can't do that";
   if (kind === 'copy' && u.used.copy) return 'Used this battle';
   const a = actionOf(m, u, kind, mate); if (!a) return kind === 'copy' ? 'No enemy jutsu seen yet' : 'Unknown action';
   if (u.cd[a.slot]) return `Ready in ${u.cd[a.slot]}`;
   if (kind === 'combo' && mate.cd.combo) return `Ready in ${mate.cd.combo}`;
-  if (f.chakra[u.uid] < a.cost) return `Needs ${a.cost} chakra`;
-  if (kind === 'combo' && f.chakra[mate.uid] < a.cost) return `${nameOf(mate)} needs ${a.cost} chakra`;
+  for (const [p, cost] of Object.entries(bill(m, f, u.uid, kind))) if (cost && budget(m, f, p, u.uid) < cost) return p === u.uid ? `Needs ${cost} chakra` : `${nameOf(get(m, p))} needs ${cost} chakra`;
   if (a.needBurning && !m.sides[other(u.seat)].some(c => c.ground?.k === 'burning')) return 'Needs a Burning enemy lane';
   if (a.trap && m.sides[other(u.seat)].filter(c => c.trap?.by === u.uid).length >= 2) return '2 bombs are already out';
   if (a.clone && m.units.some(c => c.of === u.uid && !c.ko)) return 'A clone is already out';
@@ -356,7 +371,7 @@ export function lockIn(m, seat, orders) {
   for (const id of f.o.weights) { const u = get(m, id); u.used.weights = true; u.speed = 150; u.def -= 15; ev(m, 'note', { uid: id, text: 'Weights dropped' }); }
   const came = [];
   if (f.o.swap) {
-    const out = get(m, f.o.swap); dropClones(m, out); release(m, out.uid); f.swapIn.lane = out.lane; out.lane = null; m.swapTurn[seat] = m.turn; came.push(f.swapIn);
+    const out = get(m, f.o.swap); dropClones(m, out); release(m, out.uid); f.swapIn.lane = out.lane; out.lane = null; out.chakra = enterChakra(out); m.swapTurn[seat] = m.turn; came.push(f.swapIn);
     ev(m, 'swap', { uid: f.swapIn.uid, out: out.uid });
   }
   if (f.enter) { f.enter.lane = f.pos[f.enter.uid]; came.push(f.enter); ev(m, 'enter', { uid: f.enter.uid }); }
@@ -396,10 +411,11 @@ function perform(m, step) {
   if (!u || u.ko || u.lane === null) return;
   if (step.mate && (!mate || mate.ko || mate.lane === null)) return ev(m, 'fizzle', { uid: u.uid, text: 'Their partner is down' });
   const a = actionOf(m, u, step.kind, mate);
-  if (!a || u.chakra < a.cost || (step.kind === 'combo' && mate.chakra < a.cost)) return ev(m, 'fizzle', { uid: u.uid, text: 'Not enough chakra' });
+  const payer = purse(m, u), pays = step.kind === 'combo' ? [payer, purse(m, mate)] : [payer];
+  if (!a || pays.some(p => p.chakra < a.cost * pays.filter(x => x === p).length)) return ev(m, 'fizzle', { uid: u.uid, text: 'Not enough chakra' });
   const target = step.target ?? targetsOf(m, u, a, u.lane, Object.fromEntries(fielded(m, u.seat).map(x => [x.uid, x.lane])))[0];
-  u.chakra -= a.cost; if (a.cd) u.cd[a.slot] = a.cd;
-  if (step.kind === 'combo') { mate.chakra -= a.cost; mate.cd.combo = a.cd; }
+  pays.forEach(p => { p.chakra -= a.cost; }); if (a.cd) u.cd[a.slot] = a.cd;
+  if (step.kind === 'combo') mate.cd.combo = a.cd;
   if (step.kind === 'copy') u.used.copy = true;
   if (step.kind === 'j1' || step.kind === 'copy') m.lastJ1[u.seat] = step.kind === 'copy' ? m.lastJ1[other(u.seat)] : u.id;
   const foe = other(u.seat), spots = hitLanes(m, a, u.lane, target);
@@ -408,7 +424,7 @@ function perform(m, step) {
     lanes: spots.map(x => x.lane), own: aimsOwnSide(a) ? target : null, ...(a.trap ? { secret: { seat: u.seat, lane: target } } : {}),
   });
   // Actions that never hit anyone
-  if (a.mold) { u.chakra = clamp(u.chakra + RULES.mold, 0, RULES.chakraMax); return ev(m, 'chakra', { uid: u.uid, amount: RULES.mold }); }
+  if (a.mold) { const x = moldAmount(u); payer.chakra = clamp(payer.chakra + x, 0, RULES.chakraMax); return ev(m, 'chakra', { uid: payer.uid, amount: x }); }
   if (a.clear) {
     for (const l of [u.lane - 1, u.lane, u.lane + 1]) if (isOpen(m, l)) { const c = m.sides[u.seat][l]; c.trap = null; if (!c.ground?.lock) c.ground = null; }
     return ev(m, 'cleared', { seat: u.seat, lanes: [u.lane - 1, u.lane, u.lane + 1].filter(l => isOpen(m, l)) });

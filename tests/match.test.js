@@ -60,7 +60,7 @@ test('movement ranges, shared lanes and slowed or sandy lanes', () => {
 test('substituting costs a stock and chakra, cuts damage, dodges effects and slower follow-ups', () => {
   const { m, u } = start(A4, [0, 1, 2], B4, [1, 4, 6]);
   const s = u(0, 'sasuke'), n = u(0, 'naruto'), k = u(1, 'kakashi'), hp = k.hp, ch = k.chakra;
-  go(m, { [s.uid]: { kind: 'tool' }, [n.uid]: { kind: 'basic' } }, { place: { [s.uid]: 1, [n.uid]: 0 } });
+  go(m, { [s.uid]: { kind: 'tool', target: 1 }, [n.uid]: { kind: 'basic' } }, { place: { [s.uid]: 1, [n.uid]: 0 } });
   assert.equal(m.prompt.uid, k.uid); assert.deepEqual(m.prompt.lanes, [0, 2, 3]);
   const cut = m.prompt.reduced; E.answerSub(m, 1, 3);
   assert.equal(k.stocks, 1); assert.equal(k.lane, 3); assert.equal(hp - k.hp, cut); assert.ok(!k.st.slowed);
@@ -88,7 +88,7 @@ test('Shadow Clone acts on its own at half damage, vanishes when hit, and is lim
   const c = m.units.find(x => x.clone); assert.equal(c.lane, 1); assert.equal(n.chakra, 40 + 15 - 25);
   pass(m);
   const f = E.planField(m, 0, {});
-  for (const k of ['j1', 'j2', 'secret', 'mold']) assert.ok(E.actProblem(m, f, c, k), k);
+  for (const k of ['j1', 'j2', 'secret']) assert.ok(E.actProblem(m, f, c, k), k);
   assert.equal(E.actProblem(m, f, c, 'basic'), null);
   assert.deepEqual(E.actionOrder(m, f).slice(1, 3), [n.uid, c.uid]);
   const g = u(1, 'gaara'); g.shieldTurn = m.turn;
@@ -98,6 +98,33 @@ test('Shadow Clone acts on its own at half damage, vanishes when hit, and is lim
   assert.ok(Math.abs((hp - g.hp) - full / 2) <= 1);
   assert.equal(E.canSub(m, c, E.actionOf(m, g, 'j2')), false);
   go(m, { [g.uid]: { kind: 'basic' } }); assert.equal(c.ko, true); assert.equal(m.prompt, null);
+});
+test('a clone molds half as much chakra, for Naruto', () => {
+  const { m, u } = start(A4, [0, 3, 6], B4, [0, 1, 2]), n = u(0, 'naruto');
+  go(m, { [n.uid]: { kind: 'j1', target: 1 } }); pass(m); const c = m.units.find(x => x.clone), was = n.chakra;
+  go(m, { [c.uid]: { kind: 'mold' } }); assert.equal(n.chakra, was + 13); assert.equal(c.chakra, 0);
+});
+test('a clone can join or lead joint attacks, and Naruto pays its share', () => {
+  const { m, u } = start(A4, [0, 2, 6], B4, [2, 4, 6]), n = u(0, 'naruto'), s = u(0, 'sasuke');
+  go(m, { [n.uid]: { kind: 'j1', target: 1 } }); pass(m); const c = m.units.find(x => x.clone);
+  let f = E.planField(m, 0, { join: { [c.uid]: s.uid } }); assert.ok(!f.error);
+  const a = E.actionOf(m, s, 'combo', c); assert.equal(a.name, 'Thunder Gale'); assert.equal(a.power, 300); // no Rasenshuriken with a clone, 75% power
+  n.chakra = 60; f = E.planField(m, 0, { join: { [c.uid]: s.uid }, act: { [n.uid]: { kind: 'j2' } } }); assert.match(E.actProblem(m, f, s, 'combo'), /Naruto needs 25/);
+  f = E.planField(m, 0, { join: { [c.uid]: n.uid } }); assert.equal(E.actProblem(m, f, n, 'combo'), null); n.chakra = 49; f = E.planField(m, 0, { join: { [c.uid]: n.uid } }); assert.match(E.actProblem(m, f, n, 'combo'), /Needs 50/);
+  n.chakra = 60; const sc = s.chakra, before = n.chakra; go(m, { [c.uid]: { kind: 'combo', target: 2 } }, { join: { [s.uid]: c.uid } }); take(m);
+  assert.equal(n.chakra, before - 25); assert.equal(s.chakra, sc - 25); assert.equal(c.lane, 1);
+  const { m: m2, u: v } = start(A4, [0, 2, 6], B4, [2, 4, 6]); go(m2, { [v(0, 'naruto').uid]: { kind: 'j1', target: 1 } }); assert.match(E.planField(m2, 0, { join: { [m2.units.find(x => x.clone).uid]: v(0, 'naruto').uid } }).error || '', /together/);
+});
+test('Fuma and Wire Shuriken can be thrown one lane to the side', () => {
+  const { m, u } = start(A4, [0, 3, 6], B4, [1, 4, 6]), n = u(0, 'naruto'), s = u(0, 'sasuke'), pos = E.planField(m, 0, {}).pos;
+  assert.deepEqual(E.targetsOf(m, n, E.actionOf(m, n, 'tool'), 0, pos), [0, 1]); assert.deepEqual(E.targetsOf(m, s, E.actionOf(m, s, 'tool'), 3, pos), [2, 3, 4]);
+});
+test('reserves always come in with half chakra', () => {
+  const { m, u } = start(A4, [0, 1, 2], B4, [0, 1, 2]), lee = u(0, 'lee'), n = u(0, 'naruto');
+  for (let i = 0; i < 8; i++) pass(m);
+  assert.equal(lee.chakra, 50); assert.equal(n.chakra, 100);
+  go(m, { [lee.uid]: { kind: 'basic' } }, { swap: n.uid }); assert.equal(n.chakra, 50);
+  const k = u(1, 'kakashi'); k.ko = true; k.lane = null; go(m); take(m); assert.equal(u(1, 'lee').chakra, 50);
 });
 test('a clone goes when Naruto swaps out or falls', () => {
   const { m, u } = start(A4, [0, 3, 6], B4, [3, 4, 5]);

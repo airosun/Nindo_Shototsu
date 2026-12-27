@@ -85,7 +85,7 @@ function randomOrders(m, seat, r) {
     if (opts.length) o.place[u.uid] = pick(opts, r);
   }
   if (enter) o.place[enter.uid] = pick(lanes, r);
-  if (r() < 0.3) { const [a, b] = shuffle(mine.filter(u => !u.clone && u.uid !== o.swap), r); if (a && b) { delete o.place[a.uid]; o.join[a.uid] = b.uid; } }
+  if (r() < 0.3) { const [a, b] = shuffle(mine.filter(u => !u.fresh && u.uid !== o.swap && u.of !== o.swap), r); if (a && b) { delete o.place[a.uid]; o.join[a.uid] = b.uid; } }
   return randomActs(m, seat, o, r);
 }
 function tweak(m, seat, o, r) {

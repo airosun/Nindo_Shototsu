@@ -2,14 +2,15 @@
 //
 // A shinobi entry is one VERSION of a character: `char` is who they are, `era` is which version.
 // Part 1 and later Shippuden versions are new entries with the same `char`, their own id, stats, kit and art.
+// A passive may set `enter` to change how much chakra a shinobi comes in from reserve with (normally RULES.chakraEnter).
 
 export const LANES = 7;
 export const RULES = {
   draft: 6, cell: 4, field: 3,
-  chakraMax: 100, chakraStart: 40, chakraTurn: 15, chakraBasic: 10, chakraSecond: 15, mold: 25,
+  chakraMax: 100, chakraStart: 40, chakraTurn: 15, chakraBasic: 10, chakraEnter: 50, chakraSecond: 20, mold: 25,
   subChakra: 15, subDamage: 0.3, secretStocks: 2,
   adv: 1.25, dis: 0.8, wet: 1.15, burn: 60, groundTurns: 3, wallTurns: 2,
-  breakCost: 20, cloneDamage: 0.5, pursuit: 1.25, clearCd: 3, comboCost: 25, comboCd: 3, followUp: 60, counter: 60,
+  breakCost: 20, cloneDamage: 0.5, cloneMold: 0.5, cloneCombo: 0.75, pursuit: 1.25, clearCd: 3, comboCost: 25, comboCd: 3, followUp: 60, counter: 60,
   shrink: [], // lanes never close for now. To bring it back: [{ alive: 4, lanes: 5 }, { alive: 2, lanes: 3 }]
   maxTurns: 60, // safety net: then the higher share of cell HP wins
 };
@@ -57,8 +58,8 @@ export const SHINOBI = [
     id: 'naruto-early', char: 'naruto', name: 'Naruto', era: 'early', art: 'naruto-shippuden', nature: 'wind',
     hp: 1100, tai: 95, nin: 110, def: 90, res: 90, speed: 95, stocks: 3, style: 'Crowds the lanes and never runs dry',
     passive: { id: 'giveup', name: 'Never Give Up', desc: 'The first time he drops below 30% HP, he gains 40 chakra.' },
-    tool: A('Fūma Shuriken', 'front', 60, 'If the target substitutes, it also hits them in their new lane.', { follow: true }),
-    j1: A('Shadow Clone', 'own', 0, 'Summons a clone in an open lane. From next turn it moves and acts on its own at 50% damage. Any hit makes it vanish.', { reach: 2, clone: true }),
+    tool: A('Fūma Shuriken', 'reach', 60, 'Can be thrown 1 lane to either side. If the target substitutes, it also hits them in their new lane.', { reach: 1, follow: true }),
+    j1: A('Shadow Clone', 'own', 0, 'Summons a clone in an open lane. From next turn it moves and acts on its own at 50% damage, molds half as much chakra for Naruto and can join joint attacks. Any hit makes it vanish.', { reach: 2, clone: true }),
     j2: A('Giant Rasengan', 'front', 400, 'Pushes the target 1 lane if one is open.', { push: true }),
     secret: A('Rasenshuriken', 'reach', 500, 'Also deals 200 power to the lanes beside the target.', { reach: 2, nature: 'wind', splash: 200 }),
   },
@@ -66,7 +67,7 @@ export const SHINOBI = [
     id: 'sasuke-early', char: 'sasuke', name: 'Sasuke', era: 'early', art: 'sasuke-shippuden', nature: 'lightning',
     hp: 900, tai: 100, nin: 115, def: 80, res: 85, speed: 115, stocks: 2, style: 'Punishes anyone who substitutes',
     passive: { id: 'pursuit', name: 'Sharingan Pursuit', desc: 'Deals 25% more damage to anyone who substituted this turn or on his previous turn.' },
-    tool: A('Wire Shuriken', 'front', 50, 'The target is Slowed.', { status: 'slowed' }),
+    tool: A('Wire Shuriken', 'reach', 50, 'Can be thrown 1 lane to either side. The target is Slowed.', { reach: 1, status: 'slowed' }),
     j1: A('Great Fireball', 'wide', 200, 'Leaves the front lane Burning.', { nature: 'fire', ground: { k: 'burning' } }),
     j2: A('Chidori', 'reach', 380, 'Lunges at a lane up to 1 from front.', { reach: 1, nature: 'lightning' }),
     secret: A('Kirin', 'any', 600, "Can't be substituted. Only usable while an enemy lane is Burning.", { nature: 'lightning', unsub: true, needBurning: true }),
@@ -157,14 +158,14 @@ export const COMBOS = {
 };
 /** Named pairs belong to the character, so every version can use them. They replace the nature combo. */
 export const NAMED = {
-  [pair('naruto', 'sasuke')]: A('Scorching Rasenshuriken', 'wide', 350, 'Leaves all 3 lanes Burning.', { ground: { k: 'burning', all: true } }),
+  [pair('naruto', 'sasuke')]: A('Scorching Rasenshuriken', 'wide', 350, 'Leaves all 3 lanes Burning. Needs Naruto himself, not a clone.', { ground: { k: 'burning', all: true }, noClone: true }),
   [pair('sasuke', 'kakashi')]: A('Twin Chidori', 'front', 500, 'Ignores walls.', { pierce: true }),
   [pair('sasuke', 'itachi')]: A("Brothers' Crossfire", 'wide', 300, 'The front target is also Trapped.', { status: 'trapped', statusFront: true }),
   [pair('lee', 'gaara')]: A('Sand-Bound Lotus', 'front', 450, 'Costs 2 stocks to substitute if the target stands in Sand.', { sandStocks: true }),
 };
-export function comboFor(leadId, mateId) {
+export function comboFor(leadId, mateId, withClone = false) {
   const a = BY_ID[leadId], b = BY_ID[mateId];
-  const named = NAMED[pair(a.char, b.char)];
+  let named = NAMED[pair(a.char, b.char)]; if (withClone && named?.noClone) named = null;
   const nature = a.nature === 'none' ? b.nature : a.nature;
   const base = named || (a.nature === 'none' || b.nature === 'none' ? COMBOS.none : a.nature === b.nature ? COMBOS.same[a.nature] : COMBOS[pair(a.nature, b.nature)]);
   return { ...base, nature, combo: true, named: !!named };

@@ -39,7 +39,7 @@ function value(m, seat) {
     v += s * (45 + 100 * u.hp / u.max + u.chakra * 0.16 + u.stocks * 7);
     v += s * ((u.st.counter ? 4 : 0) + (u.st.mist ? 6 : 0) + (u.st.hundred ? 14 : 0));
     // Lingering trouble for whoever moves next
-    v -= s * ((u.st.held ? 16 : 0) + (u.st.trapped === 2 ? 34 : u.st.trapped ? 20 : 0) + (u.st.rooted ? 8 : 0) + (u.st.slowed ? 4 : 0) + (u.st.dazed ? 6 : 0) + (u.st.spent ? 22 : 0));
+    v -= s * ((u.heldBy ? 30 : u.st.held ? 16 : 0) + (u.st.trapped === 2 ? 34 : u.st.trapped ? 20 : 0) + (u.st.rooted ? 8 : 0) + (u.st.slowed ? 4 : 0) + (u.st.dazed ? 6 : 0) + (u.st.spent ? 22 : 0));
     if (u.lane !== null) {
       const g = m.sides[u.seat][u.lane].ground; if (g?.k === 'burning') v -= s * 5; if (g?.k === 'sand') v -= s * 3;
       const near = E.fielded(m, E.other(u.seat)).filter(f => !f.clone && E.canAct(f) && Math.abs(f.lane - u.lane) <= moveRange(f.speed)).length;

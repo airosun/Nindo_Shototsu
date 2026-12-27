@@ -16,6 +16,7 @@ let view = null, page = null, error = '';
 let shown = null;        // the battlefield on screen
 let queue = [], playing = false, log = [];
 let plan = null;         // { orders, sel, aim }
+let subPick = { n: 0, lane: null }; // the lane chosen for a substitution, waiting for confirmation
 let drag = null, quitArmed = false;
 let draft = [], form = { ids: [], lanes: {}, focus: null }, focus = SHINOBI[0].id, dexSort = 'id';
 let fast = store.get('fast', false);
@@ -125,11 +126,11 @@ function howTo() {
   <p>Speed under 100 moves 1 lane, 100 or more moves 2, and 140 or more moves 3. Drag a shinobi to a lane, or tap it and then tap the lane.</p>
   <p>Attacks aim at lanes, not shinobi. If a target slips away, slower allies aiming at that lane miss.</p>
   <h3>Chakra</h3><p>Everyone gains 15 each turn, and 10 for landing a basic. Jutsu cost chakra and have cooldowns. A secret technique takes the full bar of 100.</p>
-  <h3>Substitution ${ICON.log}</h3><p>When you are about to be hit, spend 1 stock and 15 chakra to take only 30% of the damage, ignore added effects and slip to an open lane in your movement range. Stocks never refill. Secret techniques cost 2 stocks, and genjutsu can't be substituted.</p>
+  <h3>Substitution ${ICON.log}</h3><p>When you are about to be hit, the battle stops and you choose: take the hit, or spend 1 stock and 15 chakra to take only 30% of the damage, ignore added effects and slip to an open lane in your movement range. Stocks never refill. Secret techniques cost 2 stocks, and genjutsu can't be substituted.</p>
   <h3>Joint attacks ${ICON.combo}</h3><p>Drag a shinobi onto an ally in range. The ally leads, both use their action, and it goes off at the slower one's Speed. A support attack is free. A combo jutsu costs both 25 chakra.</p>
   <h3>The ground</h3>${Object.entries(GROUND).map(([k, x]) => `<p>${ICON[k]} <b>${x[0]}.</b> ${x[1]}</p>`).join('')}<p>${ICON.trap} <b>Paper Bomb.</b> Hidden from the enemy. It goes off when someone stops in the lane, even by substituting, and can't be substituted. Clear Ground removes traps and ground effects.</p>
   <h3>Reserve</h3><p>Swapping takes the place of a move, and the newcomer can act right away. Then wait a turn before swapping again. After a knockout, your reserve comes in free on your next turn.</p>
-  <h3>Closing lanes</h3><p>The field drops to 5 lanes when 4 shinobi are left in total, and to 3 lanes when 2 are left. Closing lanes are striped for a full round first. If a battle reaches turn ${RULES.maxTurns}, the cell with more of its HP left wins.</p>
+  <h3>Long battles</h3><p>If a battle reaches turn ${RULES.maxTurns}, the cell with more of its HP left wins.</p>
   <h3>Status effects</h3>${Object.entries(STATUS).map(([k, x]) => `<p>${ICON[k]} <b>${x[0]}.</b> ${x[1]}</p>`).join('')}`);
 }
 function chart() {
@@ -203,7 +204,7 @@ function setAct(uid, kind, target) { change(o => { o.act[uid] = { kind, ...(targ
 function tapLane(seat, lane) {
   if (view.status === 'over') return;
   const s = planning() ? planSnap() : shown, there = s.units.find(u => u.seat === seat && u.lane === lane && !u.ko);
-  if (M()?.prompt?.seat === me() && !playing && seat === me() && M().prompt.lanes.includes(lane)) return act({ type: 'sub', lane });
+  if (M()?.prompt?.seat === me() && !playing && seat === me() && M().prompt.lanes.includes(lane)) { subPick = { n: M().n, lane }; return render(); }
   if (!planning()) { if (there) openDialog(sheet(there.id, unit(there.uid) || there)); return; }
   if (plan.aim) {
     if (plan.aim.lanes.includes(lane) && seat === (plan.aim.own ? me() : 1 - me())) { setAct(plan.sel, plan.aim.kind, lane); advance(); return render(); }
@@ -286,7 +287,7 @@ function battleScreen() {
   }
   const p = m.prompt, mine = p?.seat === me() && !playing;
   let o = {}; if (planning()) o = planOverlay();
-  else if (p && !playing) { o.marks = { [`${p.seat}-${p.lane}`]: { cls: 'hit' } }; if (mine) p.lanes.forEach(l => { o.marks[`${p.seat}-${l}`] = { cls: 'can' }; }); }
+  else if (p && !playing) { o.marks = { [`${p.seat}-${p.lane}`]: { cls: 'hit' } }; if (mine) p.lanes.forEach(l => { o.marks[`${p.seat}-${l}`] = { cls: l === pickedLane() ? 'helped' : 'can' }; }); }
   putBoard(boardHtml(planning() ? planSnap() : shown, o), !planning() || !drag);
   if (!playing) say(view.status === 'over' ? 'The battle is over.' : planning() ? (plan.aim ? `Tap a lane for ${esc(plan.aim.name)}.` : m.closing ? `The outer lanes close in ${m.closing.at - m.turn} turn${m.closing.at - m.turn === 1 ? '' : 's'}.` : 'Your turn. Plan, then lock in.') : mine ? `${esc(E.nameOf(unit(p.by)))} is attacking!` : p ? `${esc(sideName(p.seat))} may substitute…` : `${esc(sideName(m.active))} ${m.active === me() ? 'are' : 'is'} planning…`);
   $('#panel').innerHTML = playing ? '' : view.status === 'over' ? overPanel() : mine ? promptPanel(p) : planning() ? planPanel() : '';
@@ -322,10 +323,13 @@ function planPanel() {
   return `<div class="panel"><div class="phead"><img src="${face(u.id)}" alt=""><div style="flex:1"><div class="n">${esc(E.nameOf(u))} <span class="muted small">Speed ${u.clone ? unit(u.of).speed : f.speed[u.uid]}</span></div><div class="small muted">${u.clone ? 'Half damage' : `${f.chakra[u.uid]} chakra, ${u.stocks} stock${u.stocks === 1 ? '' : 's'}`}${f.enter === u ? '. Coming in: pick a lane' : ''}${sts.length ? `. ${sts.join(', ')}` : ''}</div></div><button data-info="${u.uid}">Details</button></div>
     ${joined ? `<p style="margin:4px 0 8px">Joining ${esc(E.nameOf(lead))}. Choose the attack from ${esc(E.nameOf(lead))}.</p>` : `<div class="acts">${kinds.map(btn).join('')}</div>`}${extras.length ? `<div class="extras">${extras.join('')}</div>` : ''}</div>`;
 }
+const pickedLane = () => (subPick.n === M().n ? subPick.lane : null);
 function promptPanel(p) {
   const u = unit(p.uid), ko = p.damage >= u.hp;
   return `<div class="panel prompt"><b style="font-size:17px">${esc(p.name)} is about to hit ${esc(E.nameOf(u))}</b><div class="muted small">${u.hp} HP, ${u.stocks} stock${u.stocks === 1 ? '' : 's'}, ${u.chakra} chakra</div>
-    <div class="opts"><div>${ICON.log} Substitute: ${p.reduced ? `take ${p.reduced}` : 'avoid it'} (${p.stocks} stock${p.stocks === 1 ? '' : 's'}, 15 chakra)</div><div class="lanes">${p.lanes.map(l => `<button data-sub="${l}">Lane ${l + 1}</button>`).join('')}</div><button data-sub="no">Take the hit: ${ko ? 'KO' : p.damage ? `-${p.damage} HP` : ''}${p.status ? `${p.damage ? ', ' : ''}${STATUS[p.status][0]}` : ''}</button></div></div>`;
+    <div class="opts"><button data-sub="no" class="hitbtn">Take the hit: ${ko ? 'KO' : p.damage ? `-${p.damage} HP` : ''}${p.status ? `${p.damage ? ', ' : ''}${STATUS[p.status][0]}` : ''}</button>
+    <div>${ICON.log} Or substitute: ${p.reduced ? `-${p.reduced} HP` : 'no damage'}, costs ${p.stocks} stock${p.stocks === 1 ? '' : 's'} and 15 chakra. Pick a lane, then confirm.</div><div class="lanes">${p.lanes.map(l => `<button data-pick="${l}" class="${pickedLane() === l ? 'on' : ''}" aria-pressed="${pickedLane() === l}">Lane ${l + 1}</button>`).join('')}</div>
+    <button class="primary" data-sub="${pickedLane() ?? ''}" ${pickedLane() === null ? 'disabled' : ''}>${pickedLane() === null ? 'Substitute' : `Substitute to lane ${pickedLane() + 1}`}</button></div></div>`;
 }
 function overPanel() {
   const m = M(), r = m.winner === null ? 'draw' : m.winner === me() ? 'win' : 'lose', other = foe(), mine = view.seats[me()];
@@ -339,6 +343,7 @@ function menu() {
 const showLog = () => openDialog(`<h2>Battle log</h2><ul class="loglist">${[...log].reverse().map(x => `<li class="${x.turn ? 'turn' : ''}">${x.text}</li>`).join('') || '<li>Nothing yet.</li>'}</ul>`);
 function wireBattle() {
   on('[data-leave]', leave); on('#again', () => act({ type: 'rematch' })); on('[data-info]', el => { const u = unit(el.dataset.info); openDialog(sheet(u.id, u)); });
+  on('[data-pick]', el => { subPick = { n: M().n, lane: Number(el.dataset.pick) }; render(); });
   on('[data-sub]', el => { $$('[data-sub]').forEach(b => { b.disabled = true; }); act({ type: 'sub', lane: el.dataset.sub === 'no' ? null : Number(el.dataset.sub) }); });
   $$('.lane').forEach(el => { el.onclick = e => { if (e.detail === 0) tapLane(Number(el.dataset.seat), Number(el.dataset.lane)); }; }); // keyboard; pointers are handled below
   if (!planning()) return;

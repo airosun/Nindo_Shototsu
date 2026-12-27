@@ -156,7 +156,7 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13px; } .t td, .t t
 .act b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .act.on { border-color: var(--good); background: #6cc24a2b; } .act.aiming { border-color: var(--warn); background: #ffc8452b; } .act.secret:not(:disabled) { border-color: #c8452e; }
 .act:disabled { opacity: .5; }
 .extras { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; } .extras button { padding: 6px 10px; font-size: 13px; } .extras .on { border-color: var(--good); }
-.prompt { text-align: center; } .prompt .opts { display: grid; gap: 7px; margin-top: 9px; } .prompt .lanes { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; } .prompt .lanes button { flex: 1; background: var(--p0); border-color: var(--p0); color: #04101c; font-weight: 800; }
+.prompt { text-align: center; } .prompt .opts { display: grid; gap: 7px; margin-top: 9px; } .prompt .lanes { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; } .prompt .lanes button { flex: 1; border-color: var(--p0); font-weight: 800; } .prompt .lanes .on { background: var(--good); border-color: var(--good); color: #0c1c05; } .prompt .hitbtn { border-color: var(--bad); font-weight: 800; }
 
 /* ---------- animation ---------- */
 #fx { position: absolute; inset: 0; pointer-events: none; z-index: 20; }

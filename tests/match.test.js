@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as E from '../public/engine/match.js';
-import { SHINOBI, ERAS, NATURES, COMBOS, comboFor, BY_ID } from '../public/engine/data.js';
+import { RULES, SHINOBI, ERAS, NATURES, COMBOS, comboFor, BY_ID } from '../public/engine/data.js';
 import { decideTurn, decideSub, cpuPool, cpuTeam, simCopy } from '../public/engine/cpu.js';
 
 const id = n => `${n}-early`;
@@ -137,13 +137,25 @@ test('Trapped shinobi need the genjutsu broken; Tsukuyomi cannot be', () => {
   assert.ok(E.checkOrders(m, 0, { break: [{ of: n.uid, by: u(0, 'sakura').uid }] }).error);
   n.st.trapped = 2; assert.match(E.checkOrders(m, 0, { break: [{ of: n.uid, by: n.uid }] }).error, /Tsukuyomi/);
 });
-test('Held lasts through the enemy turn, and only slower allies profit this turn', () => {
-  const { m, u } = start(['shikamaru', 'gaara', 'sasuke', 'lee'], [0, 1, 6], ['naruto', 'kakashi', 'itachi', 'lee'], [1, 4, 5]);
-  const n = u(1, 'naruto');
-  go(m, { [u(0, 'shikamaru').uid]: { kind: 'j1', target: 1 }, [u(0, 'gaara').uid]: { kind: 'basic' } });
+test('Shadow Possession holds until Shikamaru comes up again, so slower and faster allies both follow up', () => {
+  const { m, u } = start(['shikamaru', 'gaara', 'sasuke', 'lee'], [0, 1, 2], ['naruto', 'kakashi', 'itachi', 'lee'], [1, 4, 5]);
+  const n = u(1, 'naruto'), sh = u(0, 'shikamaru'), g = u(0, 'gaara'), s = u(0, 'sasuke');
+  go(m, { [sh.uid]: { kind: 'j1', target: 1 }, [g.uid]: { kind: 'basic' } });
   assert.equal(m.prompt.name, 'Shadow Possession'); E.answerSub(m, 1, null);
   assert.equal(m.active, 1); assert.equal(n.st.held, 1); assert.ok(n.hp < n.max); assert.equal(E.moveOf(m, n), 0);
-  pass(m); assert.ok(!n.st.held);
+  assert.match(E.planField(m, 1, { swap: n.uid }).error, /swap/);
+  pass(m); assert.equal(n.st.held, 1);
+  go(m, { [s.uid]: { kind: 'j2', target: 1 }, [g.uid]: { kind: 'basic' } }); // Sasuke is faster: no prompt. Gaara is slower: Naruto is free again
+  assert.equal(m.prompt.name, 'Basic attack'); assert.ok(!n.st.held);
+});
+test('the hold ends when Shikamaru falls or swaps out, and other holds keep their usual length', () => {
+  for (const how of ['ko', 'swap']) {
+    const { m, u } = start(['shikamaru', 'gaara', 'sasuke', 'lee'], [0, 1, 6], ['naruto', 'kakashi', 'itachi', 'lee'], [1, 0, 5]), n = u(1, 'naruto'), sh = u(0, 'shikamaru');
+    go(m, { [sh.uid]: { kind: 'j1', target: 1 } }); E.answerSub(m, 1, null); assert.ok(n.st.held);
+    if (how === 'ko') { sh.hp = 1; sh.stocks = 0; go(m, { [u(1, 'kakashi').uid]: { kind: 'basic' } }); } else { pass(m); go(m, {}, { swap: sh.uid }); }
+    assert.ok(!n.st.held, how);
+  }
+  const { m, u } = start(A4, [0, 1, 2], B4, [0, 1, 2]); u(1, 'gaara').st.held = 1; pass(m); pass(m); assert.ok(!u(1, 'gaara').st.held);
 });
 test('Kirin needs fire, Kamui drains Kakashi, Copy Ninja works once', () => {
   const { m, u } = start(['sasuke', 'kakashi', 'sakura', 'lee'], [0, 2, 4], ['itachi', 'naruto', 'gaara', 'shikamaru'], [0, 2, 4]);
@@ -165,7 +177,9 @@ test('joint attacks: support is free, combos charge both, and the mover returns'
   for (const l of [0, 1]) assert.equal(m.sides[1][l].ground.k, 'burning');
   pass(m); assert.match(E.actProblem(m, E.planField(m, 0, { join: { [s.uid]: n.uid } }), n, 'combo'), /Ready in/);
 });
-test('the reserve enters after a knockout and lanes close as shinobi fall', () => {
+test('lanes stay open for now', () => { assert.equal(RULES.shrink.length, 0); });
+test('the reserve enters after a knockout, and lanes can still close if the rule returns', t => {
+  RULES.shrink.push({ alive: 4, lanes: 5 }); t.after(() => { RULES.shrink.length = 0; });
   const { m, u } = start(A4, [0, 1, 2], B4, [0, 1, 2]);
   const k = u(1, 'kakashi'); k.hp = 1; k.stocks = 0;
   go(m, { [u(0, 'naruto').uid]: { kind: 'basic' } }); take(m);

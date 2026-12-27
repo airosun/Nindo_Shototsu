@@ -10,7 +10,7 @@ export const RULES = {
   subChakra: 15, subDamage: 0.3, secretStocks: 2,
   adv: 1.25, dis: 0.8, wet: 1.15, burn: 60, groundTurns: 3, wallTurns: 2,
   breakCost: 20, cloneDamage: 0.5, pursuit: 1.25, clearCd: 3, comboCost: 25, comboCd: 3, followUp: 120,
-  shrink: [{ alive: 4, lanes: 5 }, { alive: 2, lanes: 3 }],
+  shrink: [], // lanes never close for now. To bring it back: [{ alive: 4, lanes: 5 }, { alive: 2, lanes: 3 }]
   maxTurns: 60, // safety net: then the higher share of cell HP wins
 };
 
@@ -45,6 +45,7 @@ export const GROUND = {
    nature, gen (genjutsu), unsub (can't be substituted), pierce (ignores walls)
    status  put on whoever is hit
    ground  { k, turns?, all?, lock? } left on the target lane, or on every lane hit with all
+   holds   the status lasts until the user's next turn comes up in the action order
    Others  push, follow, shatter, drain, selfPct, spend, heal, healPct, hundred, give, clone, detonate, sandStocks, needBurning
 */
 const A = (name, shape, power, desc, more = {}) => ({ name, shape, power, desc, ...more });
@@ -100,7 +101,7 @@ export const SHINOBI = [
     hp: 1000, tai: 80, nin: 100, def: 95, res: 105, speed: 85, stocks: 2, style: 'Traps and holds that set up allies',
     passive: { id: 'ahead', name: 'Ten Moves Ahead', desc: 'If he starts on the field, one Paper Bomb is already hidden in a random open enemy lane.' },
     tool: A('Paper Bomb', 'trap', 150, 'Hides a trap that goes off when an enemy stops in the lane. He can have 2 out at once.', { reach: 3, trap: true }),
-    j1: A('Shadow Possession', 'reach', 0, 'The target is Held. Can be substituted.', { reach: 2, status: 'held', cost: 30 }),
+    j1: A('Shadow Possession', 'reach', 0, "The target is Held until Shikamaru's next turn comes up, so every ally can follow up. Ends early if he is knocked out or swapped out. Can be substituted.", { reach: 2, status: 'held', holds: true, cost: 30 }),
     j2: A('Shadow Sewing', 'wide', 200, 'Everyone hit is Slowed.', { status: 'slowed' }),
     secret: A('Shadow Neck Bind', 'reach', 400, 'Sets off every Paper Bomb he has out.', { reach: 2, detonate: true }),
   },

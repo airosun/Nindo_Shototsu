@@ -188,7 +188,7 @@ function endTurn(m) {
   if (m.phase === 'over') return;
   for (const c of m.sides[s]) if (c.ground && --c.ground.left <= 0) c.ground = null;
   for (const u of m.units) if (u.seat === s) {
-    for (const k of ['slowed', 'rooted', 'held', 'trapped', 'dazed']) delete u.st[k];
+    for (const k of ['slowed', 'rooted', 'held', 'trapped', 'dazed']) if (!(k === 'held' && u.heldBy)) delete u.st[k];
     for (const k of ['spent', 'hundred']) if (u.st[k] && --u.st[k] <= 0) delete u.st[k];
   }
   const left = alive(m, 0).length + alive(m, 1).length, now = m.hi - m.lo + 1;
@@ -211,10 +211,14 @@ function hurt(m, u, amount, why, extra = {}) {
     ev(m, 'note', { uid: u.uid, text: 'Never Give Up: +40 chakra' });
   }
 }
+/** Lets go of everyone this shinobi is holding with Shadow Possession. */
+function release(m, uid) {
+  for (const t of m.units) if (t.heldBy === uid) { delete t.heldBy; if (!t.ko && t.st.held) { delete t.st.held; ev(m, 'note', { uid: t.uid, text: 'No longer Held' }); } }
+}
 function dropClones(m, u) { for (const c of m.units) if (c.of === u.uid && !c.ko) { c.ko = true; c.lane = null; ev(m, 'poof', { uid: c.uid, why: 'owner' }); } }
 function knockOut(m, u) {
   const lane = u.lane; u.ko = true; u.lane = null; u.st = {};
-  ev(m, 'ko', { uid: u.uid, lane }); dropClones(m, u);
+  delete u.heldBy; ev(m, 'ko', { uid: u.uid, lane }); dropClones(m, u); release(m, u.uid);
   if (!alive(m, u.seat).length) finish(m, other(u.seat), 'wipe');
 }
 const selfCost = (m, u, pct) => { const x = Math.min(u.hp - 1, Math.round(u.max * pct / 100)); if (x > 0) { u.hp -= x; ev(m, 'damage', { uid: u.uid, amount: x, why: 'self' }); } };
@@ -352,7 +356,7 @@ export function lockIn(m, seat, orders) {
   for (const id of f.o.weights) { const u = get(m, id); u.used.weights = true; u.speed = 150; u.def -= 15; ev(m, 'note', { uid: id, text: 'Weights dropped' }); }
   const came = [];
   if (f.o.swap) {
-    const out = get(m, f.o.swap); dropClones(m, out); f.swapIn.lane = out.lane; out.lane = null; m.swapTurn[seat] = m.turn; came.push(f.swapIn);
+    const out = get(m, f.o.swap); dropClones(m, out); release(m, out.uid); f.swapIn.lane = out.lane; out.lane = null; m.swapTurn[seat] = m.turn; came.push(f.swapIn);
     ev(m, 'swap', { uid: f.swapIn.uid, out: out.uid });
   }
   if (f.enter) { f.enter.lane = f.pos[f.enter.uid]; came.push(f.enter); ev(m, 'enter', { uid: f.enter.uid }); }
@@ -360,7 +364,12 @@ export function lockIn(m, seat, orders) {
   for (const [id, lane] of Object.entries(f.pos)) { const u = get(m, id); if (u.lane !== lane) { moved.push(u); u.lane = lane; } }
   if (moved.length) ev(m, 'move', { uids: moved.map(u => u.uid) });
   for (const u of [...came, ...moved].sort((a, b) => a.lane - b.lane)) { springTrap(m, u); if (m.phase === 'over') return m; }
-  m.steps = actionOrder(m, f).filter(id => f.o.act[id]).map(id => ({ s: 'act', uid: id, ...f.o.act[id], mate: f.mates[id] || null }));
+  // A hold ends when its user comes up in the order, whether or not they act
+  const holding = id => id && m.units.some(t => t.heldBy === id);
+  m.steps = actionOrder(m, f).flatMap(id => [
+    ...[id, f.mates[id]].filter(holding).map(x => ({ s: 'release', uid: x })),
+    ...(f.o.act[id] ? [{ s: 'act', uid: id, ...f.o.act[id], mate: f.mates[id] || null }] : []),
+  ]);
   return run(m);
 }
 
@@ -377,7 +386,7 @@ function run(m) {
     if (!step) { endTurn(m); break; }
     if (step.s === 'hit') { if (!offer(m, step)) { m.steps.shift(); land(m, step, null); } continue; }
     m.steps.shift();
-    if (step.s === 'act') perform(m, step); else if (step.s === 'after') after(m, step);
+    if (step.s === 'release') release(m, step.uid); else if (step.s === 'act') perform(m, step); else if (step.s === 'after') after(m, step);
   }
   return m;
 }
@@ -461,7 +470,7 @@ function land(m, h, subTo) {
   const answer = t.st.counter && (a.kind === 'basic' || a.kind === 'support');
   if (full || t.clone) hurt(m, t, full, 'hit', { mult, by: u.uid, nature: a.nature || null, guarded });
   if (m.phase === 'over' || t.ko) return;
-  if (a.status && (!a.statusFront || h.front)) { t.st[a.status] = a.deep ? 2 : 1; ev(m, 'status', { uid: t.uid, k: a.status }); }
+  if (a.status && (!a.statusFront || h.front)) { t.st[a.status] = a.deep ? 2 : 1; if (a.holds) t.heldBy = u.uid; ev(m, 'status', { uid: t.uid, k: a.status }); }
   if (a.drain) { t.chakra = Math.max(0, t.chakra - a.drain); ev(m, 'chakra', { uid: t.uid, amount: -a.drain }); }
   if (a.push) {
     const out = t.lane >= 3 ? 1 : -1, l = [t.lane + out, t.lane - out].find(x => isOpen(m, x) && !unitAt(m, t.seat, x));

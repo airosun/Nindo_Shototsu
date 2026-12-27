@@ -238,7 +238,7 @@ function whyStuck(f, u) {
 /** Everything holding this shinobi back, spelled out above their actions. */
 function troubleHtml(f, u) {
   const until = k => (k === 'held' && u.heldBy ? `Ends when ${E.nameOf(unit(u.heldBy))}'s next turn comes up.` : 'Ends after this turn.');
-  const rows = BAD.filter(k => u.st[k] && !(k === 'trapped' && f.freed.has(u.uid))).map(k => `<div class="trouble tag-${k}">${ICON[k]}<div><b>${STATUS[k][0]}</b>${u.src[k] ? ` by ${esc(u.src[k])}` : ''}<br>${k === 'trapped' ? (u.st.trapped === 2 ? "Can't act or swap, and this one can't be broken." : "Can't act or swap until it's broken for 20 chakra.") : esc(k === 'spent' ? "Can't act this turn, but can still move." : STATUS[k][1])} ${until(k)}</div></div>`);
+  const rows = BAD.filter(k => u.st[k] && !(k === 'trapped' && f.freed.has(u.uid))).map(k => `<div class="trouble tag-${k}">${ICON[k]}<div><b>${STATUS[k][0]}</b>${u.src[k] ? ` by ${esc(u.src[k])}` : ''}<br>${k === 'trapped' ? (u.st.trapped === 2 ? "Can't act or swap, and this genjutsu can't be broken. Can still move." : "Can't act or swap until it's broken for 20 chakra.") : esc(k === 'spent' ? "Can't act this turn, but can still move." : STATUS[k][1])} ${until(k)}</div></div>`);
   if (u.lane !== null && M().sides[u.seat][u.lane].ground?.k === 'sand' && !u.st.held && !u.st.rooted) rows.push(`<div class="trouble tag-sand">${ICON.sand}<div><b>Standing in Sand</b><br>${reachOf(f, u) ? `Can move only ${reachOf(f, u)} lane${reachOf(f, u) === 1 ? '' : 's'}.` : "Can't move out. Swap, or use Clear Ground so they can move next turn."}</div></div>`);
   return rows.join('');
 }

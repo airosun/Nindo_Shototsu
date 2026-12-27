@@ -265,7 +265,7 @@ export function planField(m, seat, raw = {}) {
   for (const b of o.break) {
     const t = find(b?.of), by = find(b?.by);
     if (!t || !by || !t.st.trapped || freed.has(t.uid)) return bad('There is no genjutsu to break there.');
-    if (t.st.trapped === 2) return bad('Tsukuyomi cannot be broken early.');
+    if (t.st.trapped === 2) return bad(`${t.src.trapped || 'This genjutsu'} can't be broken early.`);
     if (by.clone || by.lane === null || (by !== t && (Math.abs(by.lane - t.lane) !== 1 || by.st.trapped))) return bad('Only they or an ally in the next lane can break it.');
     if ((chakra[by.uid] -= RULES.breakCost) < 0) return bad(`${nameOf(by)} needs ${RULES.breakCost} chakra to break it.`);
     freed.add(t.uid);

@@ -57,29 +57,36 @@ test('movement ranges, shared lanes and slowed or sandy lanes', () => {
   m.sides[0][0].ground = { k: 'sand', left: 3 }; assert.equal(E.moveOf(m, n), 0);
   s.st.slowed = 1; assert.equal(E.moveOf(m, s), 1); s.st.rooted = 1; assert.equal(E.moveOf(m, s), 0);
 });
-test('substituting costs a stock and chakra, cuts damage, dodges effects and slower follow-ups', () => {
+test('substituting costs a stock and no chakra, cuts damage, dodges effects and slower follow-ups', () => {
   const { m, u } = start(A4, [0, 1, 2], B4, [1, 4, 6]);
   const s = u(0, 'sasuke'), n = u(0, 'naruto'), k = u(1, 'kakashi'), hp = k.hp, ch = k.chakra;
   go(m, { [s.uid]: { kind: 'tool', target: 1 }, [n.uid]: { kind: 'basic' } }, { place: { [s.uid]: 1, [n.uid]: 0 } });
   assert.equal(m.prompt.uid, k.uid); assert.deepEqual(m.prompt.lanes, [0, 2, 3]);
   const cut = m.prompt.reduced; E.answerSub(m, 1, 3);
-  assert.equal(k.stocks, 1); assert.equal(k.lane, 3); assert.equal(hp - k.hp, cut); assert.ok(!k.st.slowed);
-  assert.equal(k.chakra, ch - 15 + 15); // spent 15, then gained 15 as their turn began
+  assert.equal(k.stocks, 2); assert.equal(k.lane, 3); assert.equal(hp - k.hp, cut); assert.ok(!k.st.slowed);
+  assert.equal(k.chakra, ch + 15); // only the gain as their turn began
   assert.equal(m.active, 1);
 });
-test('substitution is refused without a lane, stock or chakra, when Held, and against genjutsu', () => {
+test('substitution is refused without a lane or stock, when Held, and against genjutsu', () => {
   const { m, u } = start(['itachi', 'sasuke', 'sakura', 'lee'], [0, 1, 2], ['naruto', 'gaara', 'sakura', 'lee'], [3, 2, 4]);
   const n = u(1, 'naruto'), a = E.actionOf(m, u(0, 'sasuke'), 'j2');
   assert.equal(E.canSub(m, n, a), false); u(1, 'gaara').lane = 6; assert.equal(E.canSub(m, n, a), true);
   n.st.held = 1; assert.equal(E.canSub(m, n, a), false); delete n.st.held;
   assert.equal(E.canSub(m, n, E.actionOf(m, u(0, 'itachi'), 'j1')), false);
   assert.equal(E.canSub(m, n, E.actionOf(m, u(0, 'sasuke'), 'secret')), false);
-  n.chakra = 10; assert.equal(E.canSub(m, n, a), false);
+  n.chakra = 0; assert.equal(E.canSub(m, n, a), true); n.stocks = 0; assert.equal(E.canSub(m, n, a), false);
 });
-test('secrets cost 2 stocks, so one-stock shinobi can never dodge them', () => {
-  const { m, u } = start(A4, [0, 1, 2], B4, [0, 2, 4]);
-  const a = E.actionOf(m, u(0, 'naruto'), 'secret');
-  assert.equal(E.canSub(m, u(1, 'kakashi'), a), true); assert.equal(E.canSub(m, u(1, 'gaara'), a), false);
+test('everyone starts with 3 stocks unless a passive gives more, and secrets cost 2', () => {
+  const { m, u } = start(A4, [0, 1, 2], B4, [0, 2, 4]), a = E.actionOf(m, u(0, 'naruto'), 'secret'), g = u(1, 'gaara');
+  assert.ok(m.units.every(x => x.stocks === 3)); assert.equal(E.stockCost(m, g, a), 2); assert.equal(E.canSub(m, g, a), true); g.stocks = 1; assert.equal(E.canSub(m, g, a), false);
+  const p = BY_ID['itachi-early'].passive; p.stocks = 5; try { assert.equal(start(A4, [0, 1, 2], B4, [0, 2, 4]).u(1, 'itachi').stocks, 5); } finally { delete p.stocks; }
+});
+test('the turn announces who acts and in what order, one action at a time', () => {
+  const { m, u } = start(['gaara', 'lee', 'naruto', 'sakura'], [1, 3, 5], B4, [1, 3, 5]);
+  go(m, { [u(0, 'gaara').uid]: { kind: 'basic' }, [u(0, 'lee').uid]: { kind: 'basic' }, [u(0, 'naruto').uid]: { kind: 'basic' } }); take(m);
+  const ids = ['lee', 'naruto', 'gaara'].map(n => u(0, n).uid), e = m.events.find(x => x.t === 'order'); assert.deepEqual(e.list.map(x => x.uid), ids); assert.deepEqual(e.list.map(x => x.speed), [120, 95, 70]);
+  let cur = null; const seq = []; for (const x of m.events.filter(y => y.n > e.n && y.turn === 1)) { if (x.t === 'act') seq.push(cur = x.uid); if (x.t === 'damage') assert.equal(x.by, cur); } assert.deepEqual(seq, ids);
+  assert.ok(!JSON.stringify(E.matchView(m, 1).events.find(x => x.t === 'order').list).includes('basic')); // the plan itself stays hidden
 });
 test('Shadow Clone acts on its own at half damage, vanishes when hit, and is limited', () => {
   const { m, u } = start(A4, [0, 3, 6], B4, [0, 1, 2]);

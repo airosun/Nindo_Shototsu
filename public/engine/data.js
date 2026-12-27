@@ -2,13 +2,14 @@
 //
 // A shinobi entry is one VERSION of a character: `char` is who they are, `era` is which version.
 // Part 1 and later Shippuden versions are new entries with the same `char`, their own id, stats, kit and art.
-// A passive may set `enter` to change how much chakra a shinobi comes in from reserve with (normally RULES.chakraEnter).
+// A passive may set `enter` to change how much chakra a shinobi comes in from reserve with (normally RULES.chakraEnter),
+// or `stocks` to change how many substitution stocks they start with (normally RULES.subStocks).
 
 export const LANES = 7;
 export const RULES = {
   draft: 6, cell: 4, field: 3,
   chakraMax: 100, chakraStart: 40, chakraTurn: 15, chakraBasic: 10, chakraEnter: 50, chakraSecond: 20, mold: 25,
-  subChakra: 15, subDamage: 0.3, secretStocks: 2,
+  subStocks: 3, subDamage: 0.3, secretStocks: 2, // substituting costs stocks only, never chakra
   adv: 1.25, dis: 0.8, wet: 1.15, burn: 60, groundTurns: 3, wallTurns: 2,
   breakCost: 20, cloneDamage: 0.5, cloneMold: 0.5, cloneCombo: 0.75, pursuit: 1.25, clearCd: 3, comboCost: 25, comboCd: 3, followUp: 60, counter: 60,
   shrink: [], // lanes never close for now. To bring it back: [{ alive: 4, lanes: 5 }, { alive: 2, lanes: 3 }]
@@ -23,7 +24,7 @@ export const STATUS = {
   slowed: ['Slowed', 'Moves 1 lane less.'],
   rooted: ['Rooted', "Can't move, but can still act and substitute."],
   held: ['Held', "Can't move, swap or substitute. They can still act."],
-  trapped: ['Trapped', "Caught in genjutsu. Can't act or swap, but can still move. Sharingan genjutsu can only be broken by someone caught in it who has a Sharingan too. Other genjutsu can be broken by them or an ally in the next lane. Breaking costs 20 chakra."],
+  trapped: ['Trapped', "Can't act or swap, but can still move. Sharingan genjutsu can only be broken by someone caught in it who has a Sharingan too. Other genjutsu can be broken by them or an ally in the next lane. Breaking costs 20 chakra."],
   dazed: ['Dazed', 'Their next attack deals 25% less.'],
   mist: ['Steam', 'Takes 25% less damage until their next turn.'],
   counter: ['Nunchaku', 'Answers the first basic that hits him with 60 power.'],
@@ -57,7 +58,7 @@ const A = (name, shape, power, desc, more = {}) => ({ name, shape, power, desc, 
 export const SHINOBI = [
   {
     id: 'naruto-early', char: 'naruto', name: 'Naruto', era: 'early', art: 'naruto-shippuden', nature: 'wind',
-    hp: 1100, tai: 95, nin: 110, def: 90, res: 90, speed: 95, stocks: 3, style: 'Crowds the lanes and never runs dry',
+    hp: 1100, tai: 95, nin: 110, def: 90, res: 90, speed: 95, style: 'Crowds the lanes and never runs dry',
     passive: { id: 'giveup', name: 'Never Give Up', desc: 'The first time he drops below 30% HP, he gains 40 chakra.' },
     tool: A('Fūma Shuriken', 'reach', 60, 'Can be thrown 1 lane to either side. If the target substitutes, it also hits them in their new lane.', { reach: 1, follow: true }),
     j1: A('Shadow Clone', 'own', 0, 'Summons a clone in an open lane. From next turn it moves and acts on its own at 50% damage, molds half as much chakra for Naruto and can join joint attacks. Any hit makes it vanish.', { reach: 2, clone: true }),
@@ -66,7 +67,7 @@ export const SHINOBI = [
   },
   {
     id: 'sasuke-early', char: 'sasuke', name: 'Sasuke', era: 'early', sharingan: true, art: 'sasuke-shippuden', nature: 'lightning',
-    hp: 900, tai: 100, nin: 115, def: 80, res: 85, speed: 115, stocks: 2, style: 'Punishes anyone who substitutes',
+    hp: 900, tai: 100, nin: 115, def: 80, res: 85, speed: 115, style: 'Punishes anyone who substitutes',
     passive: { id: 'pursuit', name: 'Sharingan Pursuit', desc: 'Deals 25% more damage to anyone who substituted this turn or on his previous turn.' },
     tool: A('Wire Shuriken', 'reach', 50, 'Can be thrown 1 lane to either side. The target is Slowed.', { reach: 1, status: 'slowed' }),
     j1: A('Great Fireball', 'wide', 170, 'Leaves the front lane Burning.', { nature: 'fire', ground: { k: 'burning' } }),
@@ -75,7 +76,7 @@ export const SHINOBI = [
   },
   {
     id: 'sakura-early', char: 'sakura', name: 'Sakura', era: 'early', art: 'sakura-shippuden', nature: 'water',
-    hp: 1100, tai: 110, nin: 80, def: 100, res: 80, speed: 80, stocks: 1, style: 'Durable healer who breaks through walls',
+    hp: 1100, tai: 110, nin: 80, def: 100, res: 80, speed: 80, style: 'Durable healer who breaks through walls',
     passive: { id: 'control', name: 'Precise Control', desc: 'Her jutsu cost 5 less chakra.' },
     tool: A('Soldier Pill', 'ally', 0, 'Gives 20 chakra to an ally in the next lane.', { give: 20, cd: 3 }),
     j1: A('Mystical Palm', 'allyself', 0, 'Heals herself or an ally in the next lane for 200 HP.', { heal: 200, cd: 3 }),
@@ -84,7 +85,7 @@ export const SHINOBI = [
   },
   {
     id: 'kakashi-early', char: 'kakashi', name: 'Kakashi', era: 'early', sharingan: true, art: 'kakashi', nature: 'lightning',
-    hp: 900, tai: 95, nin: 110, def: 80, res: 90, speed: 105, stocks: 2, style: 'Flexible answer to any cell',
+    hp: 900, tai: 95, nin: 110, def: 80, res: 90, speed: 105, style: 'Flexible answer to any cell',
     passive: { id: 'copy', name: 'Copy Ninja', desc: 'Once per battle, he can use the last jutsu 1 an enemy used in place of his own.' },
     tool: A('Flash Bomb', 'reach', 40, "The target is Dazed, so their next attack deals 25% less.", { reach: 2, status: 'dazed' }),
     j1: A('Water Dragon', 'front', 280, 'Leaves the lane Wet.', { nature: 'water', ground: { k: 'wet' } }),
@@ -93,7 +94,7 @@ export const SHINOBI = [
   },
   {
     id: 'lee-early', char: 'lee', name: 'Lee', era: 'early', art: 'rock-lee-shippuden', nature: 'none',
-    hp: 1000, tai: 130, nin: 40, def: 80, res: 60, speed: 120, stocks: 2, style: 'Pure taijutsu burst',
+    hp: 1000, tai: 130, nin: 40, def: 80, res: 60, speed: 120, style: 'Pure taijutsu burst',
     passive: { id: 'weights', name: 'Drop the Weights', desc: 'Once per battle, as a free action, he goes to 150 Speed (3 lanes) and loses 15 Defense for the rest of the battle.' },
     tool: A('Nunchaku', 'front', 60, 'Until his next turn, the first basic that hits him is answered with 60 power.', { counter: true }),
     j1: A('Leaf Hurricane', 'sides', 220, 'Hits the lanes either side of front, but not front.', { stat: 'tai' }),
@@ -102,7 +103,7 @@ export const SHINOBI = [
   },
   {
     id: 'shikamaru-early', char: 'shikamaru', name: 'Shikamaru', era: 'early', art: 'shikamaru-shippuden', nature: 'fire',
-    hp: 1000, tai: 80, nin: 100, def: 95, res: 105, speed: 85, stocks: 2, style: 'Traps and holds that set up allies',
+    hp: 1000, tai: 80, nin: 100, def: 95, res: 105, speed: 85, style: 'Traps and holds that set up allies',
     passive: { id: 'ahead', name: 'Ten Moves Ahead', desc: 'If he starts on the field, one Paper Bomb is already hidden in a random open enemy lane.' },
     tool: A('Paper Bomb', 'trap', 100, 'Hides a trap that goes off when an enemy stops in the lane. He can have 2 out at once.', { reach: 3, trap: true }),
     j1: A('Shadow Possession', 'reach', 0, "The target is Held until Shikamaru's next turn comes up, so every ally can follow up. Ends early if he is knocked out or swapped out. Can be substituted.", { reach: 2, status: 'held', holds: true, cost: 30 }),
@@ -111,7 +112,7 @@ export const SHINOBI = [
   },
   {
     id: 'gaara-early', char: 'gaara', name: 'Gaara', era: 'early', art: 'gaara-shippuden', nature: 'earth',
-    hp: 1150, tai: 60, nin: 105, def: 105, res: 75, speed: 70, stocks: 1, style: 'Owns the ground',
+    hp: 1150, tai: 60, nin: 105, def: 105, res: 75, speed: 70, style: 'Owns the ground',
     passive: { id: 'shield', name: 'Shield of Sand', desc: 'The first basic or ninja tool that hits him each enemy turn deals half damage.' },
     tool: A('Sand Shuriken', 'reach', 40, 'Scatters Sand over the lane.', { reach: 2, ground: { k: 'sand' } }),
     j1: A('Sand Coffin', 'sand', 200, 'The target is Rooted. Can reach any lane covered in Sand.', { nature: 'earth', status: 'rooted' }),
@@ -120,7 +121,7 @@ export const SHINOBI = [
   },
   {
     id: 'itachi-early', char: 'itachi', name: 'Itachi', era: 'early', sharingan: true, art: 'itachi', nature: 'fire',
-    hp: 800, tai: 85, nin: 115, def: 80, res: 95, speed: 110, stocks: 2, style: 'Fragile genjutsu controller',
+    hp: 800, tai: 85, nin: 115, def: 80, res: 95, speed: 110, style: 'Fragile genjutsu controller',
     passive: { id: 'crow', name: 'Crow Clone', desc: 'When he substitutes, the attacker loses 10 chakra.' },
     tool: A('Shuriken Volley', 'wide', 40, 'A quick spread.'),
     j1: A('Genjutsu: Sharingan', 'reach', 120, "Genjutsu, so it can't be substituted. The target is Trapped and only their own Sharingan can break it.", { reach: 2, gen: true, status: 'trapped', deep: true, sharingan: true, cost: 30, cd: 3 }),
@@ -176,4 +177,5 @@ export function comboFor(leadId, mateId, withClone = false) {
 
 export const COST = { basic: 0, tool: 0, j1: 25, copy: 25, j2: 40, secret: 100, mold: 0, clear: 0, support: 0, combo: 25 };
 export const COOLDOWN = { basic: 0, tool: 2, j1: 2, copy: 2, j2: 3, secret: 5, mold: 0, clear: 3, support: 0, combo: 3 };
+export const stocksOf = s => s.passive.stocks ?? RULES.subStocks;
 export const moveRange = speed => (speed >= 140 ? 3 : speed >= 100 ? 2 : 1);

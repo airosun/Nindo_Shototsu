@@ -201,3 +201,7 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13px; } .t td, .t t
   .mid { line-height: 17px; }
 }
 .breaks { display: grid; gap: 6px; margin-bottom: 7px; } .breaks button { padding: 10px; }
+.order { list-style: none; margin: 0 0 7px; padding: 0; display: flex; gap: 5px; } .order li { flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px; background: var(--panel); border: 2px solid var(--line); border-radius: 10px; padding: 4px 5px; font-size: 11px; line-height: 1.2; color: var(--muted); } .order b { color: var(--text); font-size: 12px; }
+.order .fs { display: flex; flex: none; } .order img { width: 28px; height: 28px; border-radius: 7px; object-fit: cover; } .order img + img { margin-left: -12px; } .order .k { font-weight: 800; color: var(--text); } .order .w { min-width: 0; overflow: hidden; white-space: nowrap; }
+.order .now { border-color: var(--p1); background: #4a2018; color: var(--text); } .order.mine .now { border-color: var(--p0); background: #15304a; } .order .done { opacity: .45; }
+.lane.acting { z-index: 6; outline: 3px solid var(--warn); outline-offset: 1px; } .lane.acting .fig img { filter: drop-shadow(0 0 3px #fff) drop-shadow(0 0 8px var(--warn)); }

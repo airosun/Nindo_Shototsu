@@ -1,6 +1,6 @@
 // The rules. Pure state in, state out: the server, the CPU and the browser's previews all use this file.
 import {
-  LANES, RULES, BY_ID, SHINOBI, BASIC, MOLD, CLEAR, SUPPORT, BEATS, COST, COOLDOWN, moveRange, comboFor,
+  LANES, RULES, BY_ID, SHINOBI, BASIC, MOLD, CLEAR, SUPPORT, BEATS, COST, COOLDOWN, moveRange, stocksOf, comboFor,
 } from './data.js';
 
 export const other = s => 1 - s;
@@ -30,7 +30,7 @@ export function teamProblem(team, pool) {
 function makeUnit(seat, i, id, lane) {
   const d = BY_ID[id];
   return {
-    uid: `${'ab'[seat]}${i}`, seat, id, lane, hp: d.hp, max: d.hp, chakra: RULES.chakraStart, stocks: d.stocks,
+    uid: `${'ab'[seat]}${i}`, seat, id, lane, hp: d.hp, max: d.hp, chakra: RULES.chakraStart, stocks: stocksOf(d),
     def: d.def, res: d.res, speed: d.speed, cd: {}, st: {}, src: {}, used: {}, subTurn: -9, shieldTurn: -9, ko: false,
   };
 }
@@ -147,7 +147,7 @@ const shieldUp = (m, t) => BY_ID[t.id].passive.id === 'shield' && !t.clone && t.
 export const stockCost = (m, t, a) => (a.kind === 'secret' || (a.sandStocks && t.lane !== null && m.sides[t.seat][t.lane].ground?.k === 'sand') ? RULES.secretStocks : 1);
 export const subLanes = (m, t) => openLanes(m).filter(l => l !== t.lane && Math.abs(l - t.lane) <= moveRange(t.speed) && !unitAt(m, t.seat, l));
 export function canSub(m, t, a) {
-  return !t.clone && !a.gen && !a.unsub && !t.st.held && t.chakra >= RULES.subChakra && t.stocks >= stockCost(m, t, a) && subLanes(m, t).length > 0;
+  return !t.clone && !a.gen && !a.unsub && !t.st.held && t.stocks >= stockCost(m, t, a) && subLanes(m, t).length > 0;
 }
 
 /* ---------- events ---------- */
@@ -359,9 +359,13 @@ export function checkOrders(m, seat, orders) {
 }
 /** Uids in the order their actions go off: fastest first, a joint attack at the slower partner's Speed, ties from the left. */
 export function actionOrder(m, f) {
-  const sp = id => { const u = get(m, id); return u.clone ? f.speed[u.of] - 0.5 : f.mates[id] ? Math.min(f.speed[id], f.speed[f.mates[id]]) : f.speed[id]; };
+  const sp = id => rank(m, f, id);
   return Object.keys(f.pos).filter(id => !own(f.o.join, id)).sort((a, b) => sp(b) - sp(a) || f.pos[a] - f.pos[b]);
 }
+// A clone goes just after the one who made it
+const solo = (m, f, id) => { const u = get(m, id); return u.clone ? f.speed[u.of] - 0.5 : f.speed[id]; };
+const rank = (m, f, id) => (f.mates[id] ? Math.min(solo(m, f, id), solo(m, f, f.mates[id])) : solo(m, f, id));
+const speedOf = (m, f, id) => Math.ceil(rank(m, f, id));
 
 /* ---------- playing a turn ---------- */
 export function lockIn(m, seat, orders) {
@@ -380,6 +384,8 @@ export function lockIn(m, seat, orders) {
   for (const [id, lane] of Object.entries(f.pos)) { const u = get(m, id); if (u.lane !== lane) { moved.push(u); u.lane = lane; } }
   if (moved.length) ev(m, 'move', { uids: moved.map(u => u.uid) });
   for (const u of [...came, ...moved].sort((a, b) => a.lane - b.lane)) { springTrap(m, u); if (m.phase === 'over') return m; }
+  const acting = actionOrder(m, f).filter(id => f.o.act[id]);
+  if (acting.length) ev(m, 'order', { seat, list: acting.map(id => ({ uid: id, mate: f.mates[id] || null, speed: speedOf(m, f, id) })) });
   // A hold ends when its user comes up in the order, whether or not they act
   const holding = id => id && m.units.some(t => t.heldBy === id);
   m.steps = actionOrder(m, f).flatMap(id => [
@@ -472,7 +478,7 @@ function land(m, h, subTo) {
   if (walled(m, t, a)) { m.sides[t.seat][t.lane].ground = null; return ev(m, 'blocked', { uid: t.uid }); }
   const full = damage(m, u, t, a, h.power), mult = natureMult(a.nature, BY_ID[t.id].nature);
   if (subTo !== null) {
-    t.stocks -= stockCost(m, t, a); t.chakra -= RULES.subChakra; t.subTurn = m.turn;
+    t.stocks -= stockCost(m, t, a); t.subTurn = m.turn;
     const from = t.lane; t.lane = subTo; ev(m, 'sub', { uid: t.uid, from, to: subTo });
     if (BY_ID[t.id].passive.id === 'crow') { u.chakra = Math.max(0, u.chakra - 10); ev(m, 'note', { uid: u.uid, text: 'Crow Clone: -10 chakra' }); }
     if (full) hurt(m, t, Math.round(full * RULES.subDamage), 'sub', { mult });

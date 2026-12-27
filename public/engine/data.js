@@ -6,10 +6,10 @@
 export const LANES = 7;
 export const RULES = {
   draft: 6, cell: 4, field: 3,
-  chakraMax: 100, chakraStart: 40, chakraTurn: 15, chakraBasic: 10, chakraSecond: 25, mold: 25,
+  chakraMax: 100, chakraStart: 40, chakraTurn: 15, chakraBasic: 10, chakraSecond: 15, mold: 25,
   subChakra: 15, subDamage: 0.3, secretStocks: 2,
   adv: 1.25, dis: 0.8, wet: 1.15, burn: 60, groundTurns: 3, wallTurns: 2,
-  breakCost: 20, cloneDamage: 0.5, pursuit: 1.25, clearCd: 3, comboCost: 25, comboCd: 3, followUp: 120,
+  breakCost: 20, cloneDamage: 0.5, pursuit: 1.25, clearCd: 3, comboCost: 25, comboCd: 3, followUp: 60, counter: 60,
   shrink: [], // lanes never close for now. To bring it back: [{ alive: 4, lanes: 5 }, { alive: 2, lanes: 3 }]
   maxTurns: 60, // safety net: then the higher share of cell HP wins
 };
@@ -19,16 +19,18 @@ export const NATURES = { fire: 'Fire', wind: 'Wind', lightning: 'Lightning', ear
 export const BEATS = { fire: 'wind', wind: 'lightning', lightning: 'earth', earth: 'water', water: 'fire' };
 
 export const STATUS = {
-  slowed: ['Slowed', 'Moves 1 lane less this turn.'],
-  rooted: ['Rooted', "Can't move, but can still substitute."],
-  held: ['Held', "Can't move, swap or substitute."],
-  trapped: ['Trapped', "Caught in genjutsu. Can't act or swap. They, or an ally in the next lane, can spend 20 chakra to break it."],
+  slowed: ['Slowed', 'Moves 1 lane less.'],
+  rooted: ['Rooted', "Can't move, but can still act and substitute."],
+  held: ['Held', "Can't move, swap or substitute. They can still act."],
+  trapped: ['Trapped', "Caught in genjutsu. Can't act or swap, but can still move. They, or an ally in the next lane, can spend 20 chakra to break it."],
   dazed: ['Dazed', 'Their next attack deals 25% less.'],
   mist: ['Steam', 'Takes 25% less damage until their next turn.'],
-  counter: ['Nunchaku', 'Answers the first basic that hits him with 100 power.'],
-  spent: ['Drained', "Can't act on their next turn."],
+  counter: ['Nunchaku', 'Answers the first basic that hits him with 60 power.'],
+  spent: ['Drained', "Can't act on their next turn, but can still move."],
   hundred: ['Hundred Healings', 'Basics deal 50% more.'],
 };
+/** Status effects that hurt whoever has them. The board marks these loudly. */
+export const BAD = ['trapped', 'held', 'spent', 'rooted', 'slowed', 'dazed'];
 export const GROUND = {
   burning: ['Burning', 'Anyone who ends their turn here takes 60 damage.'],
   wet: ['Wet', 'Lightning attacks deal 15% more here.'],
@@ -55,7 +57,7 @@ export const SHINOBI = [
     id: 'naruto-early', char: 'naruto', name: 'Naruto', era: 'early', art: 'naruto-shippuden', nature: 'wind',
     hp: 1100, tai: 95, nin: 110, def: 90, res: 90, speed: 95, stocks: 3, style: 'Crowds the lanes and never runs dry',
     passive: { id: 'giveup', name: 'Never Give Up', desc: 'The first time he drops below 30% HP, he gains 40 chakra.' },
-    tool: A('Fūma Shuriken', 'front', 100, 'If the target substitutes, it also hits them in their new lane.', { follow: true }),
+    tool: A('Fūma Shuriken', 'front', 60, 'If the target substitutes, it also hits them in their new lane.', { follow: true }),
     j1: A('Shadow Clone', 'own', 0, 'Summons a clone in an open lane. From next turn it moves and acts on its own at 50% damage. Any hit makes it vanish.', { reach: 2, clone: true }),
     j2: A('Giant Rasengan', 'front', 400, 'Pushes the target 1 lane if one is open.', { push: true }),
     secret: A('Rasenshuriken', 'reach', 500, 'Also deals 200 power to the lanes beside the target.', { reach: 2, nature: 'wind', splash: 200 }),
@@ -64,7 +66,7 @@ export const SHINOBI = [
     id: 'sasuke-early', char: 'sasuke', name: 'Sasuke', era: 'early', art: 'sasuke-shippuden', nature: 'lightning',
     hp: 900, tai: 100, nin: 115, def: 80, res: 85, speed: 115, stocks: 2, style: 'Punishes anyone who substitutes',
     passive: { id: 'pursuit', name: 'Sharingan Pursuit', desc: 'Deals 25% more damage to anyone who substituted this turn or on his previous turn.' },
-    tool: A('Wire Shuriken', 'front', 100, 'The target is Slowed.', { status: 'slowed' }),
+    tool: A('Wire Shuriken', 'front', 50, 'The target is Slowed.', { status: 'slowed' }),
     j1: A('Great Fireball', 'wide', 200, 'Leaves the front lane Burning.', { nature: 'fire', ground: { k: 'burning' } }),
     j2: A('Chidori', 'reach', 380, 'Lunges at a lane up to 1 from front.', { reach: 1, nature: 'lightning' }),
     secret: A('Kirin', 'any', 600, "Can't be substituted. Only usable while an enemy lane is Burning.", { nature: 'lightning', unsub: true, needBurning: true }),
@@ -82,7 +84,7 @@ export const SHINOBI = [
     id: 'kakashi-early', char: 'kakashi', name: 'Kakashi', era: 'early', art: 'kakashi', nature: 'lightning',
     hp: 900, tai: 95, nin: 110, def: 80, res: 90, speed: 105, stocks: 2, style: 'Flexible answer to any cell',
     passive: { id: 'copy', name: 'Copy Ninja', desc: 'Once per battle, he can use the last jutsu 1 an enemy used in place of his own.' },
-    tool: A('Flash Bomb', 'reach', 80, "The target is Dazed, so their next attack deals 25% less.", { reach: 2, status: 'dazed' }),
+    tool: A('Flash Bomb', 'reach', 40, "The target is Dazed, so their next attack deals 25% less.", { reach: 2, status: 'dazed' }),
     j1: A('Water Dragon', 'front', 280, 'Leaves the lane Wet.', { nature: 'water', ground: { k: 'wet' } }),
     j2: A('Lightning Blade', 'front', 400, 'Ignores walls.', { nature: 'lightning', pierce: true }),
     secret: A('Kamui', 'reach', 450, "Can't be substituted. Kakashi can't act on his next turn.", { reach: 2, unsub: true, spend: true }),
@@ -91,7 +93,7 @@ export const SHINOBI = [
     id: 'lee-early', char: 'lee', name: 'Lee', era: 'early', art: 'rock-lee-shippuden', nature: 'none',
     hp: 1000, tai: 130, nin: 40, def: 80, res: 60, speed: 120, stocks: 2, style: 'Pure taijutsu burst',
     passive: { id: 'weights', name: 'Drop the Weights', desc: 'Once per battle, as a free action, he goes to 150 Speed (3 lanes) and loses 15 Defense for the rest of the battle.' },
-    tool: A('Nunchaku', 'front', 100, 'Until his next turn, the first basic that hits him is answered with 100 power.', { counter: true }),
+    tool: A('Nunchaku', 'front', 60, 'Until his next turn, the first basic that hits him is answered with 60 power.', { counter: true }),
     j1: A('Leaf Hurricane', 'sides', 220, 'Hits the lanes either side of front, but not front.', { stat: 'tai' }),
     j2: A('Primary Lotus', 'front', 400, 'A heavy taijutsu slam.', { stat: 'tai' }),
     secret: A('Morning Peacock', 'front', 600, 'Lee loses 15% of his max HP.', { stat: 'tai', selfPct: 15 }),
@@ -100,7 +102,7 @@ export const SHINOBI = [
     id: 'shikamaru-early', char: 'shikamaru', name: 'Shikamaru', era: 'early', art: 'shikamaru-shippuden', nature: 'fire',
     hp: 1000, tai: 80, nin: 100, def: 95, res: 105, speed: 85, stocks: 2, style: 'Traps and holds that set up allies',
     passive: { id: 'ahead', name: 'Ten Moves Ahead', desc: 'If he starts on the field, one Paper Bomb is already hidden in a random open enemy lane.' },
-    tool: A('Paper Bomb', 'trap', 150, 'Hides a trap that goes off when an enemy stops in the lane. He can have 2 out at once.', { reach: 3, trap: true }),
+    tool: A('Paper Bomb', 'trap', 100, 'Hides a trap that goes off when an enemy stops in the lane. He can have 2 out at once.', { reach: 3, trap: true }),
     j1: A('Shadow Possession', 'reach', 0, "The target is Held until Shikamaru's next turn comes up, so every ally can follow up. Ends early if he is knocked out or swapped out. Can be substituted.", { reach: 2, status: 'held', holds: true, cost: 30 }),
     j2: A('Shadow Sewing', 'wide', 200, 'Everyone hit is Slowed.', { status: 'slowed' }),
     secret: A('Shadow Neck Bind', 'reach', 400, 'Sets off every Paper Bomb he has out.', { reach: 2, detonate: true }),
@@ -109,7 +111,7 @@ export const SHINOBI = [
     id: 'gaara-early', char: 'gaara', name: 'Gaara', era: 'early', art: 'gaara-shippuden', nature: 'earth',
     hp: 1150, tai: 60, nin: 105, def: 105, res: 75, speed: 70, stocks: 1, style: 'Owns the ground',
     passive: { id: 'shield', name: 'Shield of Sand', desc: 'The first basic or ninja tool that hits him each enemy turn deals half damage.' },
-    tool: A('Sand Shuriken', 'reach', 80, 'Scatters Sand over the lane.', { reach: 2, ground: { k: 'sand' } }),
+    tool: A('Sand Shuriken', 'reach', 40, 'Scatters Sand over the lane.', { reach: 2, ground: { k: 'sand' } }),
     j1: A('Sand Coffin', 'sand', 200, 'The target is Rooted. Can reach any lane covered in Sand.', { nature: 'earth', status: 'rooted' }),
     j2: A('Sand Burial', 'sand', 400, 'Costs 2 stocks to substitute if the target stands in Sand. Can reach any lane covered in Sand.', { nature: 'earth', sandStocks: true }),
     secret: A('Grand Sand Mausoleum', 'full', 300, 'Covers every enemy lane in Sand.', { nature: 'earth', ground: { k: 'sand', all: true } }),
@@ -118,7 +120,7 @@ export const SHINOBI = [
     id: 'itachi-early', char: 'itachi', name: 'Itachi', era: 'early', art: 'itachi', nature: 'fire',
     hp: 800, tai: 85, nin: 115, def: 80, res: 95, speed: 110, stocks: 2, style: 'Fragile genjutsu controller',
     passive: { id: 'crow', name: 'Crow Clone', desc: 'When he substitutes, the attacker loses 10 chakra.' },
-    tool: A('Shuriken Volley', 'wide', 70, 'A quick spread.'),
+    tool: A('Shuriken Volley', 'wide', 40, 'A quick spread.'),
     j1: A('Genjutsu: Sharingan', 'reach', 80, "Genjutsu, so it can't be substituted. The target is Trapped.", { reach: 2, gen: true, status: 'trapped', cost: 30, cd: 3 }),
     j2: A('Amaterasu', 'front', 250, "The lane is Burning for 5 rounds and can't be cleared. Itachi loses 5% of his max HP.", { nature: 'fire', ground: { k: 'burning', turns: 5, lock: true }, selfPct: 5 }),
     secret: A('Tsukuyomi', 'front', 450, "Genjutsu, so it can't be substituted. The target is Trapped and it can't be broken early.", { gen: true, status: 'trapped', deep: true }),
@@ -126,10 +128,10 @@ export const SHINOBI = [
 ];
 export const BY_ID = Object.fromEntries(SHINOBI.map(s => [s.id, s]));
 
-export const BASIC = A('Basic attack', 'front', 180, 'Hits the lane in front. Landing it gives 10 chakra.', { basic: true });
+export const BASIC = A('Basic attack', 'front', 100, 'Hits the lane in front. Landing it gives 10 chakra.', { basic: true });
 export const MOLD = A('Mold Chakra', 'self', 0, 'Gain 25 chakra.', { mold: true });
 export const CLEAR = A('Clear Ground', 'self', 0, 'Remove traps and ground effects from your lane and the lanes beside it.', { clear: true });
-export const SUPPORT = A('Support attack', 'front', 180, 'The leader uses their basic, then the partner adds a 120-power hit.', { basic: true, support: true });
+export const SUPPORT = A('Support attack', 'front', 100, 'The leader uses their basic, then the partner adds a 60-power hit.', { basic: true, support: true });
 
 const pair = (a, b) => [a, b].sort().join('+');
 /** Combo jutsu by the two shinobi's natures. */

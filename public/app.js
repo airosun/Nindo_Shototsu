@@ -1,7 +1,7 @@
 // Nindō Shōtotsu client. It sends orders and plays back what the server says happened.
 /* global io */
 import { ICON } from './icons.js';
-import { SHINOBI, BY_ID, RULES, ERAS, NATURES, BEATS, STATUS, GROUND, COMBOS, NAMED, LANES, BASIC, MOLD, CLEAR, moveRange, COST, COOLDOWN } from './engine/data.js';
+import { SHINOBI, BY_ID, RULES, ERAS, NATURES, BEATS, STATUS, BAD, GROUND, COMBOS, NAMED, LANES, BASIC, MOLD, CLEAR, moveRange, COST, COOLDOWN } from './engine/data.js';
 import * as E from './engine/match.js';
 
 const socket = io(), app = document.getElementById('app'), dlg = document.getElementById('dlg');
@@ -213,7 +213,7 @@ function tapLane(seat, lane) {
   }
   if (seat !== me()) { if (there) openDialog(sheet(there.id, unit(there.uid))); return; }
   if (there) plan.sel = there.uid;
-  else if (plan.sel) { const f = field(), u = unit(plan.sel); if (f.enter !== u && Math.abs(lane - u.lane) > reachOf(f, u)) toast(`${E.nameOf(u)} can't move that far.`); else moveTo(plan.sel, lane); }
+  else if (plan.sel) { const f = field(), u = unit(plan.sel); if (f.enter !== u && Math.abs(lane - u.lane) > reachOf(f, u)) toast(whyStuck(f, u) || `${E.nameOf(u)} can only move ${reachOf(f, u)} lane${reachOf(f, u) === 1 ? '' : 's'}.`); else moveTo(plan.sel, lane); }
   render();
 }
 function advance() { if (plan.next) { plan.sel = plan.next; plan.next = null; } }
@@ -225,22 +225,40 @@ function planSnap() {
 }
 
 /* ---------- battle: drawing ---------- */
+/** Why someone can't move freely right now, in words, or null. */
+function whyStuck(f, u) {
+  const n = E.nameOf(u);
+  if (u.fresh) return `${n} can move from next turn.`;
+  if (u.st.held) return `${n} can't move: Held by ${u.src.held || 'an enemy'}.`;
+  if (u.st.rooted) return `${n} can't move: Rooted by ${u.src.rooted || 'an enemy'}.`;
+  const sand = u.lane !== null && M().sides[u.seat][u.lane].ground?.k === 'sand', slow = !!u.st.slowed;
+  if (sand || slow) return `${n} moves ${reachOf(f, u) || 'no'} lane${reachOf(f, u) === 1 ? '' : 's'} this turn: ${[sand && 'standing in Sand', slow && `Slowed by ${u.src.slowed}`].filter(Boolean).join(' and ')}.`;
+  return null;
+}
+/** Everything holding this shinobi back, spelled out above their actions. */
+function troubleHtml(f, u) {
+  const until = k => (k === 'held' && u.heldBy ? `Ends when ${E.nameOf(unit(u.heldBy))}'s next turn comes up.` : 'Ends after this turn.');
+  const rows = BAD.filter(k => u.st[k] && !(k === 'trapped' && f.freed.has(u.uid))).map(k => `<div class="trouble tag-${k}">${ICON[k]}<div><b>${STATUS[k][0]}</b>${u.src[k] ? ` by ${esc(u.src[k])}` : ''}<br>${k === 'trapped' ? (u.st.trapped === 2 ? "Can't act or swap, and this one can't be broken." : "Can't act or swap until it's broken for 20 chakra.") : esc(k === 'spent' ? "Can't act this turn, but can still move." : STATUS[k][1])} ${until(k)}</div></div>`);
+  if (u.lane !== null && M().sides[u.seat][u.lane].ground?.k === 'sand' && !u.st.held && !u.st.rooted) rows.push(`<div class="trouble tag-sand">${ICON.sand}<div><b>Standing in Sand</b><br>${reachOf(f, u) ? `Can move only ${reachOf(f, u)} lane${reachOf(f, u) === 1 ? '' : 's'}.` : "Can't move out. Swap, or use Clear Ground so they can move next turn."}</div></div>`);
+  return rows.join('');
+}
+const afflicted = () => { const f = field(), xs = E.fielded(M(), me()).filter(u => f.pos[u.uid] !== undefined).flatMap(u => { const k = BAD.find(x => u.st[x] && !(x === 'trapped' && f.freed.has(u.uid))); return k ? [`<b>${esc(E.nameOf(u))}</b> is ${STATUS[k][0]}`] : []; }); return xs.length ? `<span>${xs.join('. ')}. Tap to see why.</span>` : ''; };
 const sideName = s => (s === me() ? 'You' : view.seats[s].name);
 function plate(u) {
   const s = BY_ID[u.id]; if (u.clone) return `<span class="plate"><span class="nm">Clone</span></span>`;
   const r = u.hp / u.max;
-  return `<span class="plate"><span class="nm ${s.name.length > 7 ? 'long' : ''}">${esc(s.name)}</span><span>${u.hp}</span><span class="bar ${r <= 0.3 ? 'low' : r <= 0.6 ? 'mid' : ''}"><i style="width:${r * 100}%"></i></span><span class="bar ck ${u.chakra >= 100 ? 'full' : ''}"><i style="width:${u.chakra}%"></i></span><span class="pips">${Array.from({ length: s.stocks }, (_, i) => `<i class="${i < u.stocks ? '' : 'no'}"></i>`).join('')}</span></span>`;
+  return `<span class="plate"><span class="nm ${s.name.length > 7 ? 'long' : ''}">${esc(s.name)}</span><span>${u.hp}</span><span class="bar ${r <= 0.3 ? 'low' : r <= 0.6 ? 'half' : ''}"><i style="width:${r * 100}%"></i></span><span class="bar ck ${u.chakra >= 100 ? 'full' : ''}"><i style="width:${u.chakra}%"></i></span><span class="pips">${Array.from({ length: s.stocks }, (_, i) => `<i class="${i < u.stocks ? '' : 'no'}"></i>`).join('')}</span></span>`;
 }
 function boardHtml(s, o = {}) {
   const top = 1 - me();
   const lane = (seat, l) => {
     const u = s.units.find(x => x.seat === seat && x.lane === l && !x.ko), c = s.sides[seat][l], open = l >= s.lo && l <= s.hi, mk = o.marks?.[`${seat}-${l}`] || {};
     const cut = s.closing ? (LANES - s.closing.to) / 2 : 0, soon = s.closing && open && (l < cut || l > LANES - 1 - cut);
-    const sts = u ? Object.keys(u.st).filter(k => STATUS[k] && u.st[k]) : [];
+    const sts = u ? Object.keys(u.st).filter(k => STATUS[k] && u.st[k]) : [], bad = BAD.filter(k => sts.includes(k)), good = sts.filter(k => !bad.includes(k));
     const say = [`${seat === me() ? 'Your' : 'Enemy'} lane ${l + 1}`, u ? `${E.nameOf(u)}${u.clone ? '' : `, ${u.hp} of ${u.max} HP, ${u.chakra} chakra`}` : open ? 'open' : 'closed', c.ground && GROUND[c.ground.k][0], c.trap && 'your trap', ...sts.map(k => STATUS[k][0]), soon && 'closing soon'].filter(Boolean).join(', ');
-    return `<button class="lane ${seat === me() ? 'me' : 'foe'} ${open ? '' : 'shut'} ${soon ? 'warnshut' : ''} ${mk.cls || ''} ${u && o.sel === u.uid ? 'sel' : ''}" data-lane="${l}" data-seat="${seat}" ${open ? '' : 'disabled'} aria-label="${esc(say)}">
+    return `<button class="lane ${seat === me() ? 'me' : 'foe'} ${open ? '' : 'shut'} ${soon ? 'warnshut' : ''} ${mk.cls || ''} ${u && o.sel === u.uid ? 'sel' : ''} ${bad.length ? `ill ill-${bad[0]}` : ''}" data-lane="${l}" data-seat="${seat}" ${open ? '' : 'disabled'} aria-label="${esc(say)}">
       ${c.ground ? `<span class="gnd ${c.ground.k}"></span><span class="gtag">${ICON[c.ground.k]}${c.ground.left}</span>` : ''}${c.trap ? `<span class="ttag">${ICON.trap}</span>` : ''}
-      ${u ? `<span class="fig ${u.clone ? 'clone' : ''} ${o.dim?.includes(u.uid) ? 'dim' : ''} ${drag?.uid === u.uid && drag.on ? 'lifted' : ''}" data-uid="${u.uid}"><img src="${art(u.id)}" alt="" draggable="false"></span>${sts.length ? `<span class="sts">${sts.map(k => `<span>${ICON[k]}</span>`).join('')}</span>` : ''}${plate(u)}` : ''}
+      ${u ? `<span class="fig ${u.clone ? 'clone' : ''} ${o.dim?.includes(u.uid) ? 'dim' : ''} ${drag?.uid === u.uid && drag.on ? 'lifted' : ''}" data-uid="${u.uid}"><img src="${art(u.id)}" alt="" draggable="false"></span>${bad.length ? `<span class="hex">${ICON[bad[0]]}</span>` : ''}${sts.length ? `<span class="sts">${good.map(k => `<span class="ok">${ICON[k]}</span>`).join('')}${bad.map(k => `<b class="tag-${k}">${STATUS[k][0]}</b>`).join('')}</span>` : ''}${plate(u)}` : ''}
       ${u && o.order?.[u.uid] ? `<span class="ord ${o.order[u.uid].set ? 'set' : ''}">${o.order[u.uid].n}${o.order[u.uid].ico || ''}</span>` : ''}${mk.tag ? `<span class="fore ${mk.tagCls || ''}">${mk.tag}</span>` : ''}</button>`;
   };
   const strip = seat => {
@@ -289,7 +307,7 @@ function battleScreen() {
   let o = {}; if (planning()) o = planOverlay();
   else if (p && !playing) { o.marks = { [`${p.seat}-${p.lane}`]: { cls: 'hit' } }; if (mine) p.lanes.forEach(l => { o.marks[`${p.seat}-${l}`] = { cls: l === pickedLane() ? 'helped' : 'can' }; }); }
   putBoard(boardHtml(planning() ? planSnap() : shown, o), !planning() || !drag);
-  if (!playing) say(view.status === 'over' ? 'The battle is over.' : planning() ? (plan.aim ? `Tap a lane for ${esc(plan.aim.name)}.` : m.closing ? `The outer lanes close in ${m.closing.at - m.turn} turn${m.closing.at - m.turn === 1 ? '' : 's'}.` : 'Your turn. Plan, then lock in.') : mine ? `${esc(E.nameOf(unit(p.by)))} is attacking!` : p ? `${esc(sideName(p.seat))} may substitute…` : `${esc(sideName(m.active))} ${m.active === me() ? 'are' : 'is'} planning…`);
+  if (!playing) say(view.status === 'over' ? 'The battle is over.' : planning() ? (plan.aim ? `Tap a lane for ${esc(plan.aim.name)}.` : m.closing ? `The outer lanes close in ${m.closing.at - m.turn} turn${m.closing.at - m.turn === 1 ? '' : 's'}.` : afflicted() || 'Your turn. Plan, then lock in.') : mine ? `${esc(E.nameOf(unit(p.by)))} is attacking!` : p ? `${esc(sideName(p.seat))} may substitute…` : `${esc(sideName(m.active))} ${m.active === me() ? 'are' : 'is'} planning…`);
   $('#panel').innerHTML = playing ? '' : view.status === 'over' ? overPanel() : mine ? promptPanel(p) : planning() ? planPanel() : '';
   $('#foot').innerHTML = planning() ? `<div class="footbar"><button id="undo">Reset</button><button class="primary" id="lock">${lockText()}</button></div>` : '';
   wireBattle();
@@ -299,7 +317,6 @@ const say = t => { const el = $('#say'); if (el) el.innerHTML = t; };
 function planPanel() {
   const m = M(), f = field(), u = plan.sel && unit(plan.sel); if (!u) return '';
   const s = BY_ID[u.id], joined = plan.orders.join[u.uid], mate = mateOf(f, u.uid), cur = plan.orders.act[u.uid];
-  const sts = Object.keys(u.st).filter(k => STATUS[k] && u.st[k]).map(k => STATUS[k][0]);
   const kinds = mate ? ['support', 'combo'] : u.clone ? ['basic', 'tool', 'clear'] : ['basic', 'tool', 'j1', ...(s.passive.id === 'copy' ? ['copy'] : []), 'j2', 'secret', 'mold', 'clear'];
   const btn = k => {
     const a = E.actionOf(m, u, k, mate), why = E.actProblem(m, f, u, k);
@@ -308,11 +325,11 @@ function planPanel() {
     return `<button class="act ${k} ${cur?.kind === k ? 'on' : ''} ${plan.aim?.kind === k ? 'aiming' : ''}" data-kind="${k}" ${why ? 'disabled' : ''}>${ICON[k]}<b>${a?.nature ? ICON[a.nature] : ''} ${esc(nm)}</b><span class="sub">${tl}${esc(sub)}</span></button>`;
   };
   const near = E.fielded(m, me()).concat(f.enter || [], f.swapIn || []).filter(x => x !== u && !x.clone && x.uid in f.pos && !u.clone);
-  const extras = [];
+  const extras = [], breaks = [];
   if (joined) extras.push(`<button data-unjoin="${u.uid}">Cancel joint attack</button>`);
   else if (mate) extras.push(`<button data-unjoin="${mate.uid}">Cancel joint attack</button>`);
   else if (f.able(u) && !u.clone) for (const x of near) { const from = u.lane ?? f.pos[u.uid]; if (f.able(x) && !plan.orders.join[x.uid] && !f.mates[x.uid] && Math.abs(from - f.pos[x.uid]) <= (reachOf(f, u) === 9 ? 0 : reachOf(f, u))) extras.push(`<button data-join="${x.uid}">${ICON.combo} Join ${esc(BY_ID[x.id].name)}</button>`); }
-  if (u.st.trapped === 1 && !f.freed.has(u.uid)) for (const by of [u, ...near.filter(x => x.lane !== null && Math.abs(x.lane - u.lane) === 1 && !x.st.trapped)]) if (f.chakra[by.uid] >= RULES.breakCost) extras.push(`<button data-break="${by.uid}">${ICON.trapped} Break genjutsu${by === u ? '' : ` with ${esc(BY_ID[by.id].name)}`} (20 chakra)</button>`);
+  if (u.st.trapped === 1 && !f.freed.has(u.uid)) for (const by of [u, ...near.filter(x => x.lane !== null && Math.abs(x.lane - u.lane) === 1 && !x.st.trapped)]) if (f.chakra[by.uid] >= RULES.breakCost) breaks.push(`<button class="primary" data-break="${by.uid}">Break genjutsu${by === u ? '' : ` with ${esc(BY_ID[by.id].name)}`} (20 chakra)</button>`);
   if (f.freed.has(u.uid)) extras.push('<button class="on" data-unbreak>Genjutsu broken. Undo</button>');
   if (s.passive.id === 'weights' && !u.clone && !u.used.weights && u.lane !== null) extras.push(`<button data-weights class="${plan.orders.weights.includes(u.uid) ? 'on' : ''}">${ICON.weights} Drop the Weights</button>`);
   const res = E.reserve(m, me());
@@ -320,8 +337,8 @@ function planPanel() {
   if (plan.orders.swap) extras.push('<button class="on" data-unswap>Undo swap</button>');
   if (u.uid in plan.orders.place && f.enter !== u) extras.push('<button data-stay>Undo move</button>');
   const lead = joined && unit(joined);
-  return `<div class="panel"><div class="phead"><img src="${face(u.id)}" alt=""><div style="flex:1"><div class="n">${esc(E.nameOf(u))} <span class="muted small">Speed ${u.clone ? unit(u.of).speed : f.speed[u.uid]}</span></div><div class="small muted">${u.clone ? 'Half damage' : `${f.chakra[u.uid]} chakra, ${u.stocks} stock${u.stocks === 1 ? '' : 's'}`}${f.enter === u ? '. Coming in: pick a lane' : ''}${sts.length ? `. ${sts.join(', ')}` : ''}</div></div><button data-info="${u.uid}">Details</button></div>
-    ${joined ? `<p style="margin:4px 0 8px">Joining ${esc(E.nameOf(lead))}. Choose the attack from ${esc(E.nameOf(lead))}.</p>` : `<div class="acts">${kinds.map(btn).join('')}</div>`}${extras.length ? `<div class="extras">${extras.join('')}</div>` : ''}</div>`;
+  return `<div class="panel"><div class="phead"><img src="${face(u.id)}" alt=""><div style="flex:1"><div class="n">${esc(E.nameOf(u))} <span class="muted small">Speed ${u.clone ? unit(u.of).speed : f.speed[u.uid]}</span></div><div class="small muted">${u.clone ? 'Half damage' : `${f.chakra[u.uid]} chakra, ${u.stocks} stock${u.stocks === 1 ? '' : 's'}`}${f.enter === u ? '. Coming in: pick a lane' : ''}</div></div><button data-info="${u.uid}">Details</button></div>
+    ${troubleHtml(f, u)}${breaks.length ? `<div class="breaks">${breaks.join('')}</div>` : ''}${joined ? `<p style="margin:4px 0 8px">Joining ${esc(E.nameOf(lead))}. Choose the attack from ${esc(E.nameOf(lead))}.</p>` : `<div class="acts">${kinds.map(btn).join('')}</div>`}${extras.length ? `<div class="extras">${extras.join('')}</div>` : ''}</div>`;
 }
 const pickedLane = () => (subPick.n === M().n ? subPick.lane : null);
 function promptPanel(p) {
@@ -440,7 +457,7 @@ async function playEvent(e) {
     case 'blast': { const p = spot(e.seat, e.lane); ring(p, '#ff6a3d', 8); ring(p, '#ffd35c', 5); fx('shot', p, ICON.burning, 450)?.animate([{ transform: 'scale(1)' }, { transform: 'scale(2.6)', opacity: 0 }], { duration: 430, fill: 'forwards' }); show(); say2(`A Paper Bomb goes off in lane ${e.lane + 1}!`); return wait(480); }
     case 'heal': show(); pop(u, `+${e.amount}`, 'heal'); say2(`${nm(u)} recovers ${e.amount} HP.`); return wait(620);
     case 'chakra': show(); pop(u, `${e.amount > 0 ? '+' : ''}${e.amount} chakra`, 'ck'); say2(`${nm(u)} ${e.amount > 0 ? 'gains' : 'loses'} ${Math.abs(e.amount)} chakra.`); return wait(560);
-    case 'status': show(); pop(u, STATUS[e.k][0], 'info'); say2(`${nm(u)} is ${STATUS[e.k][0]}.`); return wait(480);
+    case 'status': show(); pop(u, `${ICON[e.k]} ${STATUS[e.k][0]}`, 'hexed'); ring(spot(u.seat, u.lane), '#c03cff', 6); say2(`${nm(u)} is <b>${STATUS[e.k][0]}</b> by ${esc(e.by)}. ${esc(STATUS[e.k][1].split('. ')[0].replace(/\.$/, ''))}.`); return wait(1250);
     case 'note': show(); pop(u, esc(e.text), 'info'); say2(`${nm(u)}. ${esc(e.text)}.`); return wait(700);
     case 'fizzle': show(); say2(`${nm(u)} can't act. ${esc(e.text)}.`); return wait(600);
     case 'miss': show(); say2(`${nm(u)} hits nobody.`); return wait(430);

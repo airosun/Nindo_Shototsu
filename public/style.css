@@ -142,9 +142,17 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13px; } .t td, .t t
 .lane.sel .fig img { filter: drop-shadow(0 0 3px #fff) drop-shadow(0 0 7px var(--warn)); }
 .plate { position: absolute; left: 1px; right: 1px; bottom: 1px; z-index: 4; background: #0d0906e6; border-radius: 7px; padding: 2px 3px 3px; pointer-events: none; font-size: 10.50px; line-height: 1.15; text-align: center; }
 .plate .nm { display: block; font-weight: 800; white-space: nowrap; overflow: hidden; letter-spacing: -.02em; }
-.bar { display: block; height: 5px; border-radius: 3px; background: #45342a; overflow: hidden; margin-top: 2px; } .bar i { display: block; height: 100%; background: var(--good); transition: width .35s; } .bar.low i { background: var(--bad); } .bar.mid i { background: var(--warn); } .bar.ck { height: 4px; } .bar.ck i { background: var(--chakra); } .bar.ck.full i { background: #fff; box-shadow: 0 0 5px var(--chakra); }
+.bar { display: block; height: 5px; border-radius: 3px; background: #45342a; overflow: hidden; margin-top: 2px; } .bar i { display: block; height: 100%; background: var(--good); transition: width .35s; } .bar.low i { background: var(--bad); } .bar.half i { background: var(--warn); } .bar.ck { height: 4px; } .bar.ck i { background: var(--chakra); } .bar.ck.full i { background: #fff; box-shadow: 0 0 5px var(--chakra); }
 .pips { display: flex; gap: 2px; justify-content: center; margin-top: 2px; height: 5px; } .pips i { width: 8px; height: 5px; border-radius: 2px; background: #c98d4e; } .pips .no { background: #45342a; }
-.sts { position: absolute; z-index: 5; left: 0; right: 0; bottom: 47px; display: flex; justify-content: center; gap: 1px; pointer-events: none; } .sts span { background: #000b; border-radius: 5px; padding: 1px; line-height: 0; } .sts .ico { width: 14px; height: 14px; }
+.sts { position: absolute; z-index: 5; left: -1px; right: -1px; bottom: 48px; display: flex; flex-wrap: wrap; justify-content: center; gap: 1px; pointer-events: none; } .sts .ok { background: #000b; border-radius: 5px; padding: 1px; line-height: 0; } .sts .ico { width: 14px; height: 14px; }
+.sts b { flex: 1 0 100%; font-size: 10.5px; line-height: 15px; letter-spacing: -.02em; border-radius: 4px; text-align: center; border: 1px solid #000; }
+.tag-trapped { background: #d92c2c; color: #fff; } .tag-held { background: #7a4be0; color: #fff; } .tag-spent { background: #8c93a8; color: #111; } .tag-rooted { background: #a9713c; color: #fff; } .tag-slowed { background: #2f8fd0; color: #fff; } .tag-dazed { background: #ffc845; color: #221500; } .tag-sand { background: #d9b26a; color: #221500; }
+.hex { position: absolute; z-index: 3; top: 30%; left: 50%; width: 38px; height: 38px; margin-left: -19px; pointer-events: none; color: #fff; filter: drop-shadow(0 0 4px #000) drop-shadow(0 0 2px #000); animation: hexed 1.6s ease-in-out infinite; } .hex .ico { width: 100%; height: 100%; }
+@keyframes hexed { 50% { transform: scale(1.14); opacity: .75; } }
+.ill .fig img { filter: grayscale(.55) brightness(.7); } .ill::after { content: ''; position: absolute; inset: 0; z-index: 1; border-radius: 8px; pointer-events: none; }
+.ill-trapped::after { box-shadow: inset 0 0 22px 5px #d92c2c; } .ill-held::after { box-shadow: inset 0 0 22px 5px #7a4be0; } .ill-spent::after { box-shadow: inset 0 0 18px 3px #8c93a8; } .ill-rooted::after { box-shadow: inset 0 0 20px 4px #a9713c; } .ill-slowed::after { box-shadow: inset 0 0 18px 3px #2f8fd0; } .ill-dazed::after { box-shadow: inset 0 0 18px 3px #ffc845; }
+.trouble { display: grid; grid-template-columns: 26px 1fr; gap: 8px; align-items: center; border-radius: 9px; padding: 7px 10px; margin-bottom: 7px; font-size: 13.5px; line-height: 1.3; } .trouble .ico { width: 26px; height: 26px; }
+.pop.hexed { color: #fff; font-size: 17px; background: #7a1fd0; border: 2px solid #fff; border-radius: 9px; padding: 2px 8px; animation-duration: 1.5s; }
 .ord { position: absolute; z-index: 5; top: -5px; left: 50%; transform: translateX(-50%); min-width: 19px; height: 19px; border-radius: 999px; background: var(--p0); color: #04101c; font-weight: 800; font-size: 11.50px; display: flex; align-items: center; justify-content: center; gap: 2px; padding: 0 4px; border: 1px solid #000; } .ord .ico { width: 12px; height: 12px; } .ord.set { background: var(--good); }
 .fore { position: absolute; z-index: 6; top: 30%; left: 50%; transform: translateX(-50%); background: var(--bad); color: #fff; font-weight: 800; border-radius: 7px; padding: 1px 5px; font-size: 12.50px; border: 1px solid #000; white-space: nowrap; } .fore.ko { background: #fff; color: #a3160a; } .fore.good { background: var(--good); color: #0c1c05; }
 .mid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; text-align: center; font-size: 11px; color: var(--muted); line-height: 20px; }
@@ -177,7 +185,7 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13px; } .t td, .t t
 .over { text-align: center; } .over .r { font-family: var(--display); font-size: 40px; } .r.win { color: var(--good); } .r.lose { color: var(--bad); } .r.draw { color: var(--warn); }
 .loglist { padding-left: 0; list-style: none; font-size: 13.50px; } .loglist li { padding: 4px 0; border-top: 1px solid var(--line); } .loglist .turn { color: var(--accent); font-weight: 800; }
 @media (min-width: 700px) { .plate { font-size: 13px; } .acts { grid-template-columns: repeat(3, 1fr); } .cards { grid-template-columns: repeat(4, 1fr); } .sc img { height: 150px; } }
-@media (prefers-reduced-motion: reduce) { .lane.aim::before { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .hex { animation: none; } .lane.aim::before { animation: none; } }
 
 /* ---------- small screens ---------- */
 .menu > *, .menu input { min-width: 0; width: 100%; }
@@ -192,3 +200,4 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13px; } .t td, .t t
   .field { --h: clamp(122px, 18.5dvh, 180px); } .say { min-height: 34px; margin: 4px 0; padding: 4px 10px; } .act { min-height: 42px; padding: 4px 8px; }
   .mid { line-height: 17px; }
 }
+.breaks { display: grid; gap: 6px; margin-bottom: 7px; } .breaks button { padding: 10px; }

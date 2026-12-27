@@ -92,7 +92,7 @@ test('Shadow Clone acts on its own at half damage, vanishes when hit, and is lim
   assert.equal(E.actProblem(m, f, c, 'basic'), null);
   assert.deepEqual(E.actionOrder(m, f).slice(1, 3), [n.uid, c.uid]);
   const g = u(1, 'gaara'); g.shieldTurn = m.turn;
-  const full = E.damage(m, n, g, E.actionOf(m, n, 'basic'), 180), hp = g.hp;
+  const full = E.damage(m, n, g, E.actionOf(m, n, 'basic'), 100), hp = g.hp;
   assert.match(E.planField(m, 0, { place: { [c.uid]: 3 } }).error, /that far/);
   go(m, { [c.uid]: { kind: 'basic' } }); take(m);
   assert.ok(Math.abs((hp - g.hp) - full / 2) <= 1);
@@ -121,11 +121,11 @@ test('Paper Bombs are hidden from the enemy and spring on arrival, even by subst
   const seen = E.matchView(m, 1); assert.ok(seen.sides[1].every(c => !c.trap)); assert.ok(!JSON.stringify(seen).includes('trapLane') && seen.events.every(e => e.snap.sides[1].every(c => !c.trap)) && !JSON.stringify(seen).includes('"secret":{'));
   assert.ok(E.matchView(m, 0).sides[1][2].trap);
   pass(m); go(m, { [u(0, 'sasuke').uid]: { kind: 'basic' } }); const red = m.prompt.reduced; E.answerSub(m, 1, 2);
-  assert.ok(k.max - k.hp > red + 100); assert.equal(m.sides[1][2].trap, null);
+  assert.ok(k.max - k.hp > red + 50); assert.equal(m.sides[1][2].trap, null);
 });
 test('Clear Ground removes traps and ground nearby but not Amaterasu', () => {
   const { m, u } = start(A4, [0, 3, 6], B4, [0, 1, 2]);
-  Object.assign(m.sides[0][0], { trap: { by: 'b0', seat: 1, power: 150 } }); m.sides[0][1].ground = { k: 'burning', left: 3, lock: true }; m.sides[0][0].ground = { k: 'sand', left: 3 };
+  Object.assign(m.sides[0][0], { trap: { by: 'b0', seat: 1, power: 100 } }); m.sides[0][1].ground = { k: 'burning', left: 3, lock: true }; m.sides[0][0].ground = { k: 'sand', left: 3 };
   go(m, { [u(0, 'naruto').uid]: { kind: 'clear' } });
   assert.equal(m.sides[0][0].trap, null); assert.equal(m.sides[0][0].ground, null); assert.equal(m.sides[0][1].ground.k, 'burning');
 });
@@ -192,6 +192,17 @@ test('the reserve enters after a knockout, and lanes can still close if the rule
 test('burning hurts at the end of the owner\'s turn', () => {
   const { m, u } = start(A4, [0, 1, 2], B4, [0, 1, 2]); m.sides[0][0].ground = { k: 'burning', left: 3 };
   go(m, {}); assert.equal(u(0, 'naruto').hp, 1040); assert.equal(m.sides[0][0].ground.left, 2);
+});
+test('basics and ninja tools are light next to jutsu', () => {
+  const { m } = start(A4, [0, 1, 2], B4, [0, 1, 2]);
+  for (const a of SHINOBI) for (const b of SHINOBI) {
+    const u = { uid: 'x', id: a.id, st: {}, seat: 0, lane: 5 }, t = { id: b.id, st: {}, seat: 1, lane: 5, def: b.def, res: b.res, subTurn: -9, shieldTurn: 1 }, pct = k => { const x = E.actionOf(m, u, k); return E.damage(m, u, t, x, x.power) / b.hp; };
+    assert.ok(pct('basic') < 0.17, `${a.name} on ${b.name}`); assert.ok(pct('tool') <= 0.17);
+  }
+});
+test('a status remembers what caused it', () => {
+  const { m, u } = start(['itachi', 'sasuke', 'sakura', 'lee'], [0, 1, 2], B4, [0, 4, 6]), k = u(1, 'kakashi');
+  go(m, { [u(0, 'itachi').uid]: { kind: 'j1', target: 0 } }); assert.equal(k.st.trapped, 1); assert.equal(E.matchView(m, 1).units.find(x => x.uid === k.uid).src.trapped, 'Genjutsu: Sharingan');
 });
 test('bad orders are refused without changing the battle', () => {
   const { m, u } = start(A4, [0, 1, 2], B4, [0, 1, 2]); const before = JSON.stringify(m), n = u(0, 'naruto').uid;

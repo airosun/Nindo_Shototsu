@@ -31,7 +31,7 @@ function makeUnit(seat, i, id, lane) {
   const d = BY_ID[id];
   return {
     uid: `${'ab'[seat]}${i}`, seat, id, lane, hp: d.hp, max: d.hp, chakra: RULES.chakraStart, stocks: d.stocks,
-    def: d.def, res: d.res, speed: d.speed, cd: {}, st: {}, used: {}, subTurn: -9, shieldTurn: -9, ko: false,
+    def: d.def, res: d.res, speed: d.speed, cd: {}, st: {}, src: {}, used: {}, subTurn: -9, shieldTurn: -9, ko: false,
   };
 }
 export function createMatch({ teams, first = 0, rng = Math.random }) {
@@ -46,7 +46,7 @@ export function createMatch({ teams, first = 0, rng = Math.random }) {
   for (const u of m.units) if (u.seat !== first) u.chakra += RULES.chakraSecond;
   for (const u of m.units) if (u.lane !== null && BY_ID[u.id].passive.id === 'ahead') {
     const open = openLanes(m).filter(l => !unitAt(m, other(u.seat), l) && !m.sides[other(u.seat)][l].trap);
-    if (open.length) m.sides[other(u.seat)][open[Math.floor(rng() * open.length)]].trap = { by: u.uid, seat: u.seat, power: 150 };
+    if (open.length) m.sides[other(u.seat)][open[Math.floor(rng() * open.length)]].trap = { by: u.uid, seat: u.seat, power: BY_ID[u.id].tool.power };
   }
   startTurn(m, true);
   return m;
@@ -149,7 +149,7 @@ export function canSub(m, t, a) {
 /** What the battlefield looks like at one moment. Traps are filtered per seat before they leave the server. */
 export const snapshot = m => ({
   lo: m.lo, hi: m.hi, closing: m.closing && { ...m.closing },
-  units: m.units.map(u => ({ uid: u.uid, seat: u.seat, id: u.id, lane: u.lane, hp: u.hp, max: u.max, chakra: u.chakra, stocks: u.stocks, ko: u.ko, clone: !!u.clone, fresh: !!u.fresh, speed: u.speed, st: { ...u.st } })),
+  units: m.units.map(u => ({ uid: u.uid, seat: u.seat, id: u.id, lane: u.lane, hp: u.hp, max: u.max, chakra: u.chakra, stocks: u.stocks, ko: u.ko, clone: !!u.clone, fresh: !!u.fresh, speed: u.speed, st: { ...u.st }, src: { ...u.src }, heldBy: u.heldBy || null })),
   sides: m.sides.map(s => s.map(c => ({ ground: c.ground && { ...c.ground }, trap: c.trap && { ...c.trap } }))),
 });
 function ev(m, t, data = {}) {
@@ -428,7 +428,7 @@ function perform(m, step) {
   }
   // Attacks
   if (a.counter) u.st.counter = 1;
-  if (a.spend) u.st.spent = 2;
+  if (a.spend) { u.st.spent = 2; u.src.spent = a.name; }
   if (a.mist) { u.st.mist = 1; mate.st.mist = 1; }
   if (a.shatter) for (const { lane, front } of spots) if (front) { const c = m.sides[foe][lane]; c.trap = null; if (c.ground?.k === 'wall') c.ground = null; }
   const hits = spots.map(x => ({ ...x, to: unitAt(m, foe, x.lane)?.uid })).filter(x => x.to)
@@ -470,13 +470,13 @@ function land(m, h, subTo) {
   const answer = t.st.counter && (a.kind === 'basic' || a.kind === 'support');
   if (full || t.clone) hurt(m, t, full, 'hit', { mult, by: u.uid, nature: a.nature || null, guarded });
   if (m.phase === 'over' || t.ko) return;
-  if (a.status && (!a.statusFront || h.front)) { t.st[a.status] = a.deep ? 2 : 1; if (a.holds) t.heldBy = u.uid; ev(m, 'status', { uid: t.uid, k: a.status }); }
+  if (a.status && (!a.statusFront || h.front)) { t.st[a.status] = a.deep ? 2 : 1; t.src[a.status] = a.name; if (a.holds) t.heldBy = u.uid; ev(m, 'status', { uid: t.uid, k: a.status, by: a.name }); }
   if (a.drain) { t.chakra = Math.max(0, t.chakra - a.drain); ev(m, 'chakra', { uid: t.uid, amount: -a.drain }); }
   if (a.push) {
     const out = t.lane >= 3 ? 1 : -1, l = [t.lane + out, t.lane - out].find(x => isOpen(m, x) && !unitAt(m, t.seat, x));
     if (l !== undefined) { t.lane = l; ev(m, 'move', { uids: [t.uid], pushed: true }); springTrap(m, t); if (m.phase === 'over') return; }
   }
-  if (answer && !t.ko) { delete t.st.counter; ev(m, 'note', { uid: t.uid, text: 'Nunchaku counter' }); hurt(m, u, damage(m, t, u, { stat: 'tai' }, 100), 'counter'); }
+  if (answer && !t.ko) { delete t.st.counter; ev(m, 'note', { uid: t.uid, text: 'Nunchaku counter' }); hurt(m, u, damage(m, t, u, { stat: 'tai' }, RULES.counter), 'counter'); }
 }
 
 function after(m, { uid, a, lane, target, spots }) {

@@ -156,6 +156,17 @@ test('Clear Ground removes traps and ground nearby but not Amaterasu', () => {
   go(m, { [u(0, 'naruto').uid]: { kind: 'clear' } });
   assert.equal(m.sides[0][0].trap, null); assert.equal(m.sides[0][0].ground, null); assert.equal(m.sides[0][1].ground.k, 'burning');
 });
+test('a Sharingan breaks Sharingan genjutsu, but only for its owner', () => {
+  assert.deepEqual(SHINOBI.filter(s => s.sharingan).map(s => s.char), ['sasuke', 'kakashi', 'itachi']);
+  const { m, u } = start(['itachi', 'naruto', 'sakura', 'lee'], [0, 3, 6], ['kakashi', 'sasuke', 'gaara', 'lee'], [0, 1, 6]), k = u(1, 'kakashi'), s = u(1, 'sasuke'), it = u(0, 'itachi');
+  go(m, { [it.uid]: { kind: 'j1', target: 0 } }); assert.equal(k.st.trapped, 3); const c = k.chakra;
+  assert.match(E.planField(m, 1, { break: [{ of: k.uid, by: s.uid }] }).error, /own Sharingan/);
+  k.chakra = 19; assert.match(E.planField(m, 1, { break: [{ of: k.uid, by: k.uid }] }).error, /needs 20/); k.chakra = c;
+  go(m, { [k.uid]: { kind: 'basic' } }, { break: [{ of: k.uid, by: k.uid }] }); take(m); assert.ok(!k.st.trapped); assert.ok(it.hp < it.max);
+  const { m: m2, u: v } = start(['itachi', 'naruto', 'sakura', 'lee'], [0, 3, 6], ['kakashi', 'gaara', 'sasuke', 'lee'], [1, 0, 6]);
+  go(m2, { [v(0, 'itachi').uid]: { kind: 'j1', target: 0 } }); assert.equal(v(1, 'gaara').st.trapped, 2); // an ally's Sharingan does not help
+  assert.ok(E.planField(m2, 1, { break: [{ of: v(1, 'gaara').uid, by: v(1, 'kakashi').uid }] }).error);
+});
 test("Brothers' Crossfire traps the front target for good", () => {
   const { m, u } = start(['itachi', 'sasuke', 'sakura', 'lee'], [0, 1, 6], ['naruto', 'gaara', 'shikamaru', 'lee'], [0, 1, 6]);
   go(m, { [u(0, 'itachi').uid]: { kind: 'combo' } }, { join: { [u(0, 'sasuke').uid]: u(0, 'itachi').uid } }); take(m);
@@ -167,7 +178,7 @@ test('ordinary genjutsu can be broken; Tsukuyomi cannot be', () => {
   assert.match(E.checkOrders(m, 0, { act: { [n.uid]: { kind: 'basic' } } }).error, /genjutsu/);
   const ok = E.checkOrders(m, 0, { break: [{ of: n.uid, by: s.uid }], act: { [n.uid]: { kind: 'basic' } } }); assert.ok(!ok.error); assert.equal(ok.chakra[s.uid], 35);
   assert.ok(E.checkOrders(m, 0, { break: [{ of: n.uid, by: u(0, 'sakura').uid }] }).error);
-  n.st.trapped = 2; n.src.trapped = 'Tsukuyomi'; assert.match(E.checkOrders(m, 0, { break: [{ of: n.uid, by: n.uid }] }).error, /Tsukuyomi can't be broken/);
+  n.st.trapped = 2; n.src.trapped = 'Tsukuyomi'; assert.match(E.checkOrders(m, 0, { break: [{ of: n.uid, by: n.uid }] }).error, /Only a Sharingan can break Tsukuyomi/);
 });
 test('Shadow Possession holds until Shikamaru comes up again, so slower and faster allies both follow up', () => {
   const { m, u } = start(['shikamaru', 'gaara', 'sasuke', 'lee'], [0, 1, 2], ['naruto', 'kakashi', 'itachi', 'lee'], [1, 4, 5]);
@@ -233,7 +244,7 @@ test('basics and ninja tools are light next to jutsu', () => {
   }
 });
 test('Sharingan traps for the whole enemy turn and cannot be broken', () => {
-  const { m, u } = start(['itachi', 'sasuke', 'sakura', 'lee'], [0, 1, 2], B4, [0, 4, 6]), k = u(1, 'kakashi');
+  const { m, u } = start(['itachi', 'sasuke', 'sakura', 'lee'], [0, 1, 2], ['naruto', 'gaara', 'shikamaru', 'lee'], [0, 1, 6]), k = u(1, 'naruto');
   go(m, { [u(0, 'itachi').uid]: { kind: 'j1', target: 0 } }); assert.equal(k.st.trapped, 2);
   for (const by of [k, u(1, 'gaara')]) assert.ok(E.planField(m, 1, { break: [{ of: k.uid, by: by.uid }] }).error);
   const f = E.planField(m, 1, {}); assert.equal(E.actProblem(m, f, k, 'basic'), 'Trapped in genjutsu'); assert.ok(E.moveOf(m, k) > 0); assert.match(E.planField(m, 1, { swap: k.uid }).error, /swap/);

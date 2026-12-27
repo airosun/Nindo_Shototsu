@@ -72,8 +72,8 @@ function randomActs(m, seat, o, r) {
 }
 function randomOrders(m, seat, r) {
   const o = E.emptyOrders(), mine = E.fielded(m, seat), enter = E.mustEnter(m, seat), res = E.reserve(m, seat);
-  for (const u of mine) if (u.st.trapped === 1 && r() < 0.8) {
-    const by = [u, ...mine.filter(x => !x.clone && !x.st.trapped && Math.abs(x.lane - u.lane) === 1)].filter(x => x.chakra >= RULES.breakCost + 0);
+  for (const u of mine) if ((u.st.trapped === 1 || u.st.trapped === 3) && r() < 0.8) {
+    const by = [u, ...mine.filter(x => u.st.trapped === 1 && !x.clone && !x.st.trapped && Math.abs(x.lane - u.lane) === 1)].filter(x => x.chakra >= RULES.breakCost + 0);
     if (by.length) o.break.push({ of: u.uid, by: pick(by, r).uid });
   }
   for (const u of mine) if (BY_ID[u.id].passive.id === 'weights' && !u.clone && !u.used.weights && r() < 0.2) o.weights.push(u.uid);

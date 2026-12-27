@@ -265,7 +265,8 @@ export function planField(m, seat, raw = {}) {
   for (const b of o.break) {
     const t = find(b?.of), by = find(b?.by);
     if (!t || !by || !t.st.trapped || freed.has(t.uid)) return bad('There is no genjutsu to break there.');
-    if (t.st.trapped === 2) return bad(`${t.src.trapped || 'This genjutsu'} can't be broken early.`);
+    if (t.st.trapped === 2) return bad(`Only a Sharingan can break ${t.src.trapped || 'this genjutsu'}.`);
+    if (t.st.trapped === 3 && by !== t) return bad(`${nameOf(t)} has to break it with their own Sharingan.`);
     if (by.clone || by.lane === null || (by !== t && (Math.abs(by.lane - t.lane) !== 1 || by.st.trapped))) return bad('Only they or an ally in the next lane can break it.');
     if ((chakra[by.uid] -= RULES.breakCost) < 0) return bad(`${nameOf(by)} needs ${RULES.breakCost} chakra to break it.`);
     freed.add(t.uid);
@@ -367,7 +368,7 @@ export function lockIn(m, seat, orders) {
   if (m.phase !== 'battle') no('The battle is over.');
   if (m.active !== seat || m.prompt || m.steps.length) no('It is not your turn.');
   const f = checkOrders(m, seat, orders); if (f.error) no(f.error);
-  for (const b of f.o.break) { const by = get(m, b.by), t = get(m, b.of); by.chakra -= RULES.breakCost; delete t.st.trapped; ev(m, 'note', { uid: t.uid, text: 'Genjutsu broken' }); }
+  for (const b of f.o.break) { const by = get(m, b.by), t = get(m, b.of); t.src.own = t.st.trapped === 3; by.chakra -= RULES.breakCost; delete t.st.trapped; ev(m, 'note', { uid: t.uid, text: t.src.own ? 'Sharingan: genjutsu broken' : 'Genjutsu broken' }); }
   for (const id of f.o.weights) { const u = get(m, id); u.used.weights = true; u.speed = 150; u.def -= 15; ev(m, 'note', { uid: id, text: 'Weights dropped' }); }
   const came = [];
   if (f.o.swap) {
@@ -486,7 +487,8 @@ function land(m, h, subTo) {
   const answer = t.st.counter && (a.kind === 'basic' || a.kind === 'support');
   if (full || t.clone) hurt(m, t, full, 'hit', { mult, by: u.uid, nature: a.nature || null, guarded });
   if (m.phase === 'over' || t.ko) return;
-  if (a.status && (!a.statusFront || h.front)) { t.st[a.status] = a.deep ? 2 : 1; t.src[a.status] = a.name; if (a.holds) t.heldBy = u.uid; ev(m, 'status', { uid: t.uid, k: a.status, by: a.name }); }
+  // Trapped is 1 when anyone can break it, 2 when nobody can, 3 when only their own Sharingan can
+  if (a.status && (!a.statusFront || h.front)) { t.st[a.status] = !a.deep ? 1 : a.sharingan && BY_ID[t.id].sharingan ? 3 : 2; t.src[a.status] = a.name; if (a.holds) t.heldBy = u.uid; ev(m, 'status', { uid: t.uid, k: a.status, by: a.name }); }
   if (a.drain) { t.chakra = Math.max(0, t.chakra - a.drain); ev(m, 'chakra', { uid: t.uid, amount: -a.drain }); }
   if (a.push) {
     const out = t.lane >= 3 ? 1 : -1, l = [t.lane + out, t.lane - out].find(x => isOpen(m, x) && !unitAt(m, t.seat, x));

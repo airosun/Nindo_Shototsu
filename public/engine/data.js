@@ -23,7 +23,7 @@ export const STATUS = {
   slowed: ['Slowed', 'Moves 1 lane less.'],
   rooted: ['Rooted', "Can't move, but can still act and substitute."],
   held: ['Held', "Can't move, swap or substitute. They can still act."],
-  trapped: ['Trapped', "Caught in genjutsu. Can't act or swap, but can still move. Some genjutsu can be broken early: they, or an ally in the next lane, spend 20 chakra."],
+  trapped: ['Trapped', "Caught in genjutsu. Can't act or swap, but can still move. Sharingan genjutsu can only be broken by someone caught in it who has a Sharingan too. Other genjutsu can be broken by them or an ally in the next lane. Breaking costs 20 chakra."],
   dazed: ['Dazed', 'Their next attack deals 25% less.'],
   mist: ['Steam', 'Takes 25% less damage until their next turn.'],
   counter: ['Nunchaku', 'Answers the first basic that hits him with 60 power.'],
@@ -46,7 +46,8 @@ export const GROUND = {
    power   0 when it deals no damage. splash: power dealt to the lanes beside the target
    stat    tai | nin. Left out: the shinobi's higher attack stat
    nature, gen (genjutsu), unsub (can't be substituted), pierce (ignores walls)
-   status  put on whoever is hit. deep: a Trapped that can't be broken early (leave it out for genjutsu that can)
+   status  put on whoever is hit. deep: a Trapped that can't be broken early (leave it out for genjutsu that can).
+           sharingan: with deep, a target who has a Sharingan can still break it themselves
    ground  { k, turns?, all?, lock? } left on the target lane, or on every lane hit with all
    holds   the status lasts until the user's next turn comes up in the action order
    Others  push, follow, shatter, drain, selfPct, spend, heal, healPct, hundred, give, clone, detonate, sandStocks, needBurning
@@ -64,7 +65,7 @@ export const SHINOBI = [
     secret: A('Rasenshuriken', 'reach', 500, 'Also deals 200 power to the lanes beside the target.', { reach: 2, nature: 'wind', splash: 200 }),
   },
   {
-    id: 'sasuke-early', char: 'sasuke', name: 'Sasuke', era: 'early', art: 'sasuke-shippuden', nature: 'lightning',
+    id: 'sasuke-early', char: 'sasuke', name: 'Sasuke', era: 'early', sharingan: true, art: 'sasuke-shippuden', nature: 'lightning',
     hp: 900, tai: 100, nin: 115, def: 80, res: 85, speed: 115, stocks: 2, style: 'Punishes anyone who substitutes',
     passive: { id: 'pursuit', name: 'Sharingan Pursuit', desc: 'Deals 25% more damage to anyone who substituted this turn or on his previous turn.' },
     tool: A('Wire Shuriken', 'reach', 50, 'Can be thrown 1 lane to either side. The target is Slowed.', { reach: 1, status: 'slowed' }),
@@ -82,7 +83,7 @@ export const SHINOBI = [
     secret: A('Hundred Healings', 'self', 0, 'Heals 40% of her max HP. Her basics deal 50% more for her next 3 turns.', { healPct: 40, hundred: 3 }),
   },
   {
-    id: 'kakashi-early', char: 'kakashi', name: 'Kakashi', era: 'early', art: 'kakashi', nature: 'lightning',
+    id: 'kakashi-early', char: 'kakashi', name: 'Kakashi', era: 'early', sharingan: true, art: 'kakashi', nature: 'lightning',
     hp: 900, tai: 95, nin: 110, def: 80, res: 90, speed: 105, stocks: 2, style: 'Flexible answer to any cell',
     passive: { id: 'copy', name: 'Copy Ninja', desc: 'Once per battle, he can use the last jutsu 1 an enemy used in place of his own.' },
     tool: A('Flash Bomb', 'reach', 40, "The target is Dazed, so their next attack deals 25% less.", { reach: 2, status: 'dazed' }),
@@ -118,15 +119,17 @@ export const SHINOBI = [
     secret: A('Grand Sand Mausoleum', 'full', 300, 'Covers every enemy lane in Sand.', { nature: 'earth', ground: { k: 'sand', all: true } }),
   },
   {
-    id: 'itachi-early', char: 'itachi', name: 'Itachi', era: 'early', art: 'itachi', nature: 'fire',
+    id: 'itachi-early', char: 'itachi', name: 'Itachi', era: 'early', sharingan: true, art: 'itachi', nature: 'fire',
     hp: 800, tai: 85, nin: 115, def: 80, res: 95, speed: 110, stocks: 2, style: 'Fragile genjutsu controller',
     passive: { id: 'crow', name: 'Crow Clone', desc: 'When he substitutes, the attacker loses 10 chakra.' },
     tool: A('Shuriken Volley', 'wide', 40, 'A quick spread.'),
-    j1: A('Genjutsu: Sharingan', 'reach', 120, "Genjutsu, so it can't be substituted. The target is Trapped and it can't be broken early.", { reach: 2, gen: true, status: 'trapped', deep: true, cost: 30, cd: 3 }),
+    j1: A('Genjutsu: Sharingan', 'reach', 120, "Genjutsu, so it can't be substituted. The target is Trapped and only their own Sharingan can break it.", { reach: 2, gen: true, status: 'trapped', deep: true, sharingan: true, cost: 30, cd: 3 }),
     j2: A('Amaterasu', 'front', 250, "The lane is Burning for 5 rounds and can't be cleared. Itachi loses 5% of his max HP.", { nature: 'fire', ground: { k: 'burning', turns: 5, lock: true }, selfPct: 5 }),
-    secret: A('Tsukuyomi', 'front', 450, "Genjutsu, so it can't be substituted. The target is Trapped and it can't be broken early.", { gen: true, status: 'trapped', deep: true }),
+    secret: A('Tsukuyomi', 'front', 450, "Genjutsu, so it can't be substituted. The target is Trapped and only their own Sharingan can break it.", { gen: true, status: 'trapped', deep: true, sharingan: true }),
   },
 ];
+/** What having a Sharingan does. Set `sharingan: true` on each version that has one. */
+export const SHARINGAN = { name: 'Sharingan', desc: 'Can break free of Sharingan genjutsu for 20 chakra, without using an action.' };
 export const BY_ID = Object.fromEntries(SHINOBI.map(s => [s.id, s]));
 
 export const BASIC = A('Basic attack', 'front', 100, 'Hits the lane in front. Landing it gives 10 chakra.', { basic: true });
@@ -160,7 +163,7 @@ export const COMBOS = {
 export const NAMED = {
   [pair('naruto', 'sasuke')]: A('Scorching Rasenshuriken', 'wide', 350, 'Leaves all 3 lanes Burning. Needs Naruto himself, not a clone.', { ground: { k: 'burning', all: true }, noClone: true }),
   [pair('sasuke', 'kakashi')]: A('Twin Chidori', 'front', 500, 'Ignores walls.', { pierce: true }),
-  [pair('sasuke', 'itachi')]: A("Brothers' Crossfire", 'wide', 300, "The front target is also Trapped and it can't be broken early.", { status: 'trapped', statusFront: true, deep: true }),
+  [pair('sasuke', 'itachi')]: A("Brothers' Crossfire", 'wide', 300, "The front target is also Trapped and only their own Sharingan can break it.", { status: 'trapped', statusFront: true, deep: true, sharingan: true }),
   [pair('lee', 'gaara')]: A('Sand-Bound Lotus', 'front', 450, 'Costs 2 stocks to substitute if the target stands in Sand.', { sandStocks: true }),
 };
 export function comboFor(leadId, mateId, withClone = false) {

@@ -1,7 +1,7 @@
 // Nindō Shōtotsu client. It sends orders and plays back what the server says happened.
 /* global io */
 import { ICON } from './icons.js';
-import { SHINOBI, BY_ID, RULES, ERAS, NATURES, BEATS, STATUS, BAD, GROUND, COMBOS, NAMED, LANES, BASIC, MOLD, CLEAR, moveRange, COST, COOLDOWN } from './engine/data.js';
+import { SHINOBI, BY_ID, RULES, ERAS, NATURES, SHARINGAN, BEATS, STATUS, BAD, GROUND, COMBOS, NAMED, LANES, BASIC, MOLD, CLEAR, moveRange, COST, COOLDOWN } from './engine/data.js';
 import * as E from './engine/match.js';
 
 const socket = io(), app = document.getElementById('app'), dlg = document.getElementById('dlg');
@@ -94,7 +94,7 @@ function sheet(id, u = null) {
     <div style="margin-top:4px">${ICON[s.nature]} ${NATURES[s.nature]}${weak ? `<div class="small muted">Weak to ${NATURES[weak]}, resists ${NATURES[strong]}</div>` : ''}</div>
     <div class="st"><span>HP <b>${s.hp}</b></span><span>Taijutsu <b>${s.tai}</b></span><span>Ninjutsu <b>${s.nin}</b></span><span>Defense <b>${s.def}</b></span><span>Resist <b>${s.res}</b></span><span>Speed <b>${u?.speed || s.speed}</b></span><span>Moves <b>${moveRange(u?.speed || s.speed)}</b></span><span>Stocks <b>${s.stocks}</b></span></div></div></div>
     ${now}${sts}${cds ? `<p class="small muted">Cooling down: ${esc(cds)}.</p>` : ''}
-    <div class="kit">${ICON.info}<div><b>${esc(s.passive.name)}</b> <span class="muted small">Passive</span><div>${esc(s.passive.desc)}</div></div></div>
+    <div class="kit">${ICON.info}<div><b>${esc(s.passive.name)}</b> <span class="muted small">Passive</span><div>${esc(s.passive.desc)}</div></div></div>${s.sharingan ? `<div class="kit">${ICON.copy}<div><b>${SHARINGAN.name}</b> <span class="muted small">Trait</span><div>${SHARINGAN.desc}</div></div></div>` : ''}
     ${kitRow(s, 'basic', BASIC)}${kitRow(s, 'tool', s.tool)}${kitRow(s, 'j1', s.j1)}${kitRow(s, 'j2', s.j2)}${kitRow(s, 'secret', s.secret)}</div>`;
 }
 
@@ -238,7 +238,7 @@ function whyStuck(f, u) {
 /** Everything holding this shinobi back, spelled out above their actions. */
 function troubleHtml(f, u) {
   const until = k => (k === 'held' && u.heldBy ? `Ends when ${E.nameOf(unit(u.heldBy))}'s next turn comes up.` : 'Ends after this turn.');
-  const rows = BAD.filter(k => u.st[k] && !(k === 'trapped' && f.freed.has(u.uid))).map(k => `<div class="trouble tag-${k}">${ICON[k]}<div><b>${STATUS[k][0]}</b>${u.src[k] ? ` by ${esc(u.src[k])}` : ''}<br>${k === 'trapped' ? (u.st.trapped === 2 ? "Can't act or swap, and this genjutsu can't be broken. Can still move." : "Can't act or swap until it's broken for 20 chakra.") : esc(k === 'spent' ? "Can't act this turn, but can still move." : STATUS[k][1])} ${until(k)}</div></div>`);
+  const rows = BAD.filter(k => u.st[k] && !(k === 'trapped' && f.freed.has(u.uid))).map(k => `<div class="trouble tag-${k}">${ICON[k]}<div><b>${STATUS[k][0]}</b>${u.src[k] ? ` by ${esc(u.src[k])}` : ''}<br>${k === 'trapped' ? (u.st.trapped === 2 ? "Can't act or swap, but can still move. Only a Sharingan could break this." : `Can't act or swap until it's broken${u.st.trapped === 3 ? ' with their own Sharingan' : ''} for 20 chakra.${f.chakra[u.uid] < RULES.breakCost ? ` ${esc(E.nameOf(u))} has only ${f.chakra[u.uid]}.` : ''}`) : esc(k === 'spent' ? "Can't act this turn, but can still move." : STATUS[k][1])} ${until(k)}</div></div>`);
   if (u.lane !== null && M().sides[u.seat][u.lane].ground?.k === 'sand' && !u.st.held && !u.st.rooted) rows.push(`<div class="trouble tag-sand">${ICON.sand}<div><b>Standing in Sand</b><br>${reachOf(f, u) ? `Can move only ${reachOf(f, u)} lane${reachOf(f, u) === 1 ? '' : 's'}.` : "Can't move out. Swap, or use Clear Ground so they can move next turn."}</div></div>`);
   return rows.join('');
 }
@@ -329,7 +329,7 @@ function planPanel() {
   if (joined) extras.push(`<button data-unjoin="${u.uid}">Cancel joint attack</button>`);
   else if (mate) extras.push(`<button data-unjoin="${mate.uid}">Cancel joint attack</button>`);
   else if (f.able(u)) for (const x of near) { const from = u.lane ?? f.pos[u.uid]; if (f.able(x) && !plan.orders.join[x.uid] && !f.mates[x.uid] && Math.abs(from - f.pos[x.uid]) <= (reachOf(f, u) === 9 ? 0 : reachOf(f, u))) extras.push(`<button data-join="${x.uid}">${ICON.combo} Join ${esc(E.nameOf(x))}</button>`); }
-  if (u.st.trapped === 1 && !f.freed.has(u.uid)) for (const by of [u, ...near.filter(x => !x.clone && x.lane !== null && Math.abs(x.lane - u.lane) === 1 && !x.st.trapped)]) if (f.chakra[by.uid] >= RULES.breakCost) breaks.push(`<button class="primary" data-break="${by.uid}">Break genjutsu${by === u ? '' : ` with ${esc(BY_ID[by.id].name)}`} (20 chakra)</button>`);
+  if ((u.st.trapped === 1 || u.st.trapped === 3) && !f.freed.has(u.uid)) for (const by of [u, ...near.filter(x => u.st.trapped === 1 && !x.clone && x.lane !== null && Math.abs(x.lane - u.lane) === 1 && !x.st.trapped)]) if (f.chakra[by.uid] >= RULES.breakCost) breaks.push(`<button class="primary" data-break="${by.uid}">Break genjutsu${u.st.trapped === 3 ? ' with Sharingan' : by === u ? '' : ` with ${esc(BY_ID[by.id].name)}`} (20 chakra)</button>`);
   if (f.freed.has(u.uid)) extras.push('<button class="on" data-unbreak>Genjutsu broken. Undo</button>');
   if (s.passive.id === 'weights' && !u.clone && !u.used.weights && u.lane !== null) extras.push(`<button data-weights class="${plan.orders.weights.includes(u.uid) ? 'on' : ''}">${ICON.weights} Drop the Weights</button>`);
   const res = E.reserve(m, me());

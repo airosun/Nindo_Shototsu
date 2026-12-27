@@ -1,5 +1,5 @@
 // Rooms: 4-letter codes, two seats, reconnect tokens, and a filtered view per seat.
-// Stages: waiting (lobby) → draft (6 each, in secret) → pick (4 and formation, in secret) → playing → over
+// Stages: waiting (lobby) > draft (6 each, in secret) > pick (4 and formation, in secret) > playing > over
 import { randomBytes, randomInt } from 'node:crypto';
 import { createMatch, matchView, lockIn, answerSub, poolProblem, teamProblem } from '../public/engine/match.js';
 import { cpuPool, cpuTeam, decideTurn, decideSub, simCopy } from '../public/engine/cpu.js';

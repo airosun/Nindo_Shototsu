@@ -1,7 +1,7 @@
 {
   "name": "nindo-shototsu",
-  "version": "0.2.0",
-  "description": "Nindō Shōtotsu (忍道衝突) — online 4v4 Naruto grid tactics in the style of FEH Summoner Duels, with hidden Intel.",
+  "version": "0.3.0",
+  "description": "Nindō Shōtotsu (忍道衝突), an online Naruto lane battler.",
   "type": "module",
   "scripts": {
     "start": "node server/index.js",

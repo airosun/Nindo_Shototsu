@@ -1,48 +1,18 @@
-// CPU-vs-CPU batch simulator for tuning. Usage:
-//   node scripts/sim.js [games=300] [--turns=7] [--map=konoha-forest|river-valley|chunin-arena]
-import { createMatch, applyIntent, ROSTER_LIST, LEADER_SKILLS } from '../engine/match.js';
-import { createCpu, pickTeam } from '../engine/cpu.js';
-import { MAP_IDS } from '../engine/grid.js';
-
-const args = Object.fromEntries(process.argv.slice(2).map(a => (a.startsWith('--') ? a.slice(2).split('=') : ['games', a])));
-const N = Number(args.games || 300);
-const maxTurns = Number(args.turns || 10);
-const maps = args.map ? [args.map] : MAP_IDS;
-
-const ends = { intel: 0, wipe: 0, time: 0 };
-const perMap = {};
-const pick = {}, win = {}, lsPick = {}, lsWin = {};
-let ko = 0, intel = 0, decoys = 0, turns = 0, draws = 0;
+// CPU against CPU. Usage: node scripts/sim.js [games=200] [--tries=60]
+import { SHINOBI, KINDS, createMatch, lockIn, answerSub, get } from '../public/engine/match.js';
+import { cpuPool, cpuTeam, decideTurn, decideSub, simCopy } from '../public/engine/cpu.js';
+const args = process.argv.slice(2), N = Number(args.find(a => /^\d+$/.test(a)) || 200), tries = Number(args.find(a => a.startsWith('--tries='))?.slice(8) || 60);
+const stat = Object.fromEntries(SHINOBI.map(s => [s.id, { p: 0, w: 0, k: {}, n: 0 }]));
+let turns = 0, time = 0, firstWins = 0, idle = 0, acts = 0, miss = 0, atk = 0, subs = 0, long = 0, shrunk = 0;
 for (let g = 0; g < N; g++) {
-  const mapId = maps[g % maps.length];
-  const teams = [pickTeam(), pickTeam()];
-  const m = createMatch({ mapId, maxTurns, cells: teams.map(t => t.cell), leaderSkills: teams.map(t => t.leaderSkill) });
-  const cpus = [createCpu(0), createCpu(1)];
-  for (let k = 0; k < 2; k++) for (const s of [0, 1]) { const pre = cpus[s].decideMatch(m); if (pre) applyIntent(m, s, pre); }
-  let steps = 0;
-  while (m.phase !== 'over' && steps++ < 2000) applyIntent(m, m.activeSeat, cpus[m.activeSeat].decideMatch(m));
-  ends[m.endReason]++;
-  (perMap[mapId] ||= { intel: 0, wipe: 0, time: 0 })[m.endReason]++;
-  ko += m.units.filter(u => u.hp <= 0).length;
-  intel += m.score[0].intel + m.score[1].intel;
-  decoys += m.intel.flat().filter(x => x.decoy && x.collected).length;
-  turns += m.turn;
-  if (m.winner === null) draws++;
-  teams.forEach((t, s) => {
-    t.cell.forEach(id => { pick[id] = (pick[id] || 0) + 1; if (m.winner === s) win[id] = (win[id] || 0) + 1; });
-    lsPick[t.leaderSkill] = (lsPick[t.leaderSkill] || 0) + 1;
-    if (m.winner === s) lsWin[t.leaderSkill] = (lsWin[t.leaderSkill] || 0) + 1;
-  });
+  const teams = [0, 1].map(() => cpuTeam(cpuPool())), m = createMatch({ teams, first: g % 2 });
+  let seen = 0;
+  const read = () => { for (const e of m.events) if (e.n > seen) { seen = e.n; if (e.t === 'act') { const u = get(m, e.uid); if (!u.clone) { stat[u.id].k[e.kind] = (stat[u.id].k[e.kind] || 0) + 1; stat[u.id].n++; } acts++; if (e.lanes.length) atk++; } if (e.t === 'miss') miss++; if (e.t === 'sub') subs++; } };
+  while (m.phase !== 'over') { const o = decideTurn(m, m.active, { tries, tweaks: Math.round(tries / 2) }); lockIn(m, m.active, o); read(); while (m.prompt) { answerSub(m, m.prompt.seat, decideSub(simCopy(m, m.prompt.seat))); read(); } }
+  turns += m.turn; long = Math.max(long, m.turn); if (m.reason === 'time') time++; if (m.winner === m.first) firstWins++; if (m.hi - m.lo < 6) shrunk++;
+  teams.forEach((t, s) => t.ids.forEach(id => { stat[id].p++; if (m.winner === s) stat[id].w++; }));
 }
-const pct = (a, b) => `${Math.round((100 * a) / b)}%`;
-console.log(`${N} games, ${maxTurns}-turn limit, maps: ${maps.join(', ')}`);
-console.log(`Endings: Full Intel ${pct(ends.intel, N)}, Wipe-out ${pct(ends.wipe, N)}, Time-out ${pct(ends.time, N)}, draws ${pct(draws, N)}`);
-for (const [id, e] of Object.entries(perMap)) {
-  const n = e.intel + e.wipe + e.time;
-  console.log(`  ${id}: Intel ${pct(e.intel, n)}, Wipe ${pct(e.wipe, n)}, Time ${pct(e.time, n)}`);
-}
-console.log(`Per game: ${(ko / N).toFixed(2)} KOs, ${(intel / N).toFixed(2)} real scrolls, ${(decoys / N).toFixed(2)} decoys collected, ${(turns / N).toFixed(1)} turns played`);
-console.log('\nShinobi win rate (when picked):');
-console.log(ROSTER_LIST.map(s => `  ${s.name.padEnd(10)} ${pct(win[s.id] || 0, pick[s.id] || 1)}`).join('\n'));
-console.log('\nLeader Skill win rate:');
-console.log(LEADER_SKILLS.map(l => `  ${l.name.padEnd(24)} ${pct(lsWin[l.id] || 0, lsPick[l.id] || 1)}`).join('\n'));
+const pct = (a, b) => `${Math.round(100 * a / Math.max(1, b))}%`;
+console.log(`${N} games: ${(turns / N).toFixed(1)} turns on average (longest ${long}), first side wins ${pct(firstWins, N)}, decided on time ${pct(time, N)}, lanes closed in ${pct(shrunk, N)}`);
+console.log(`Attacks that found nobody ${pct(miss, atk)}, substitutions per game ${(subs / N).toFixed(1)}`);
+for (const s of SHINOBI) { const x = stat[s.id]; console.log(`${s.name.padEnd(10)} wins ${pct(x.w, x.p).padStart(4)}  ${KINDS.filter(k => x.k[k]).map(k => `${k} ${pct(x.k[k], x.n)}`).join('  ')}`); }

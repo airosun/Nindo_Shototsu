@@ -23,7 +23,7 @@ export const STATUS = {
   slowed: ['Slowed', 'Moves 1 lane less.'],
   rooted: ['Rooted', "Can't move, but can still act and substitute."],
   held: ['Held', "Can't move, swap or substitute. They can still act."],
-  trapped: ['Trapped', "Caught in genjutsu. Can't act or swap, but can still move. Sharingan and Tsukuyomi can't be broken. For any other genjutsu, they or an ally in the next lane can spend 20 chakra to break it."],
+  trapped: ['Trapped', "Caught in genjutsu. Can't act or swap, but can still move. Some genjutsu can be broken early: they, or an ally in the next lane, spend 20 chakra."],
   dazed: ['Dazed', 'Their next attack deals 25% less.'],
   mist: ['Steam', 'Takes 25% less damage until their next turn.'],
   counter: ['Nunchaku', 'Answers the first basic that hits him with 60 power.'],
@@ -46,7 +46,7 @@ export const GROUND = {
    power   0 when it deals no damage. splash: power dealt to the lanes beside the target
    stat    tai | nin. Left out: the shinobi's higher attack stat
    nature, gen (genjutsu), unsub (can't be substituted), pierce (ignores walls)
-   status  put on whoever is hit
+   status  put on whoever is hit. deep: a Trapped that can't be broken early (leave it out for genjutsu that can)
    ground  { k, turns?, all?, lock? } left on the target lane, or on every lane hit with all
    holds   the status lasts until the user's next turn comes up in the action order
    Others  push, follow, shatter, drain, selfPct, spend, heal, healPct, hundred, give, clone, detonate, sandStocks, needBurning
@@ -68,7 +68,7 @@ export const SHINOBI = [
     hp: 900, tai: 100, nin: 115, def: 80, res: 85, speed: 115, stocks: 2, style: 'Punishes anyone who substitutes',
     passive: { id: 'pursuit', name: 'Sharingan Pursuit', desc: 'Deals 25% more damage to anyone who substituted this turn or on his previous turn.' },
     tool: A('Wire Shuriken', 'reach', 50, 'Can be thrown 1 lane to either side. The target is Slowed.', { reach: 1, status: 'slowed' }),
-    j1: A('Great Fireball', 'wide', 200, 'Leaves the front lane Burning.', { nature: 'fire', ground: { k: 'burning' } }),
+    j1: A('Great Fireball', 'wide', 170, 'Leaves the front lane Burning.', { nature: 'fire', ground: { k: 'burning' } }),
     j2: A('Chidori', 'reach', 380, 'Lunges at a lane up to 1 from front.', { reach: 1, nature: 'lightning' }),
     secret: A('Kirin', 'any', 600, "Can't be substituted. Only usable while an enemy lane is Burning.", { nature: 'lightning', unsub: true, needBurning: true }),
   },
@@ -122,7 +122,7 @@ export const SHINOBI = [
     hp: 800, tai: 85, nin: 115, def: 80, res: 95, speed: 110, stocks: 2, style: 'Fragile genjutsu controller',
     passive: { id: 'crow', name: 'Crow Clone', desc: 'When he substitutes, the attacker loses 10 chakra.' },
     tool: A('Shuriken Volley', 'wide', 40, 'A quick spread.'),
-    j1: A('Genjutsu: Sharingan', 'reach', 80, "Genjutsu, so it can't be substituted. The target is Trapped and it can't be broken early.", { reach: 2, gen: true, status: 'trapped', deep: true, cost: 30, cd: 3 }),
+    j1: A('Genjutsu: Sharingan', 'reach', 120, "Genjutsu, so it can't be substituted. The target is Trapped and it can't be broken early.", { reach: 2, gen: true, status: 'trapped', deep: true, cost: 30, cd: 3 }),
     j2: A('Amaterasu', 'front', 250, "The lane is Burning for 5 rounds and can't be cleared. Itachi loses 5% of his max HP.", { nature: 'fire', ground: { k: 'burning', turns: 5, lock: true }, selfPct: 5 }),
     secret: A('Tsukuyomi', 'front', 450, "Genjutsu, so it can't be substituted. The target is Trapped and it can't be broken early.", { gen: true, status: 'trapped', deep: true }),
   },
@@ -160,7 +160,7 @@ export const COMBOS = {
 export const NAMED = {
   [pair('naruto', 'sasuke')]: A('Scorching Rasenshuriken', 'wide', 350, 'Leaves all 3 lanes Burning. Needs Naruto himself, not a clone.', { ground: { k: 'burning', all: true }, noClone: true }),
   [pair('sasuke', 'kakashi')]: A('Twin Chidori', 'front', 500, 'Ignores walls.', { pierce: true }),
-  [pair('sasuke', 'itachi')]: A("Brothers' Crossfire", 'wide', 300, 'The front target is also Trapped.', { status: 'trapped', statusFront: true }),
+  [pair('sasuke', 'itachi')]: A("Brothers' Crossfire", 'wide', 300, "The front target is also Trapped and it can't be broken early.", { status: 'trapped', statusFront: true, deep: true }),
   [pair('lee', 'gaara')]: A('Sand-Bound Lotus', 'front', 450, 'Costs 2 stocks to substitute if the target stands in Sand.', { sandStocks: true }),
 };
 export function comboFor(leadId, mateId, withClone = false) {

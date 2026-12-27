@@ -156,6 +156,11 @@ test('Clear Ground removes traps and ground nearby but not Amaterasu', () => {
   go(m, { [u(0, 'naruto').uid]: { kind: 'clear' } });
   assert.equal(m.sides[0][0].trap, null); assert.equal(m.sides[0][0].ground, null); assert.equal(m.sides[0][1].ground.k, 'burning');
 });
+test("Brothers' Crossfire traps the front target for good", () => {
+  const { m, u } = start(['itachi', 'sasuke', 'sakura', 'lee'], [0, 1, 6], ['naruto', 'gaara', 'shikamaru', 'lee'], [0, 1, 6]);
+  go(m, { [u(0, 'itachi').uid]: { kind: 'combo' } }, { join: { [u(0, 'sasuke').uid]: u(0, 'itachi').uid } }); take(m);
+  assert.equal(u(1, 'naruto').st.trapped, 2); assert.ok(!u(1, 'gaara').st.trapped);
+});
 test('ordinary genjutsu can be broken; Tsukuyomi cannot be', () => {
   const { m, u } = start(A4, [0, 1, 2], B4, [0, 1, 2]);
   const n = u(0, 'naruto'), s = u(0, 'sasuke'); n.st.trapped = 1;

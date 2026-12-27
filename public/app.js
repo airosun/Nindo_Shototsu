@@ -220,7 +220,7 @@ function advance() { if (plan.next) { plan.sel = plan.next; plan.next = null; } 
 /** The battlefield as it will stand after planned moves. */
 function planSnap() {
   const s = E.snapshot(M()), f = field(); if (f.error) return s;
-  for (const u of s.units) if (u.seat === me() && !u.ko) u.lane = u.uid in f.pos ? f.pos[u.uid] : null;
+  for (const u of s.units) if (u.seat === me() && !u.ko) { u.lane = u.uid in f.pos ? f.pos[u.uid] : null; if (f.freed.has(u.uid)) delete u.st.trapped; }
   return s;
 }
 
